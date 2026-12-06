@@ -238,6 +238,7 @@ public static partial class ScriptCompiler
         var start = new ProcessStartInfo(compiler) { RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (string argument in arguments)
             start.ArgumentList.Add(argument);
+        Build.PlayerBuilder.PutToolFolderOnPath(start);
         try
         {
             using Process process = Process.Start(start) ?? throw new IOException($"{compiler} did not start.");

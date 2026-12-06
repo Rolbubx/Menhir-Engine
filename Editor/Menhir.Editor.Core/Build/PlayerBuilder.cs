@@ -193,11 +193,24 @@ public sealed class PlayerBuilder
 
     private void Run(IEnumerable<string> arguments) => RunTool(Compiler, arguments);
 
+    /// <summary>
+    /// A compiler given by full path (e.g. C:\msys64\ucrt64\bin\gcc.exe) launches helpers (cc1.exe, ld.exe) that need
+    /// the DLLs next to it; without its folder on PATH they die with a Windows dialog and no output.
+    /// </summary>
+    public static void PutToolFolderOnPath(ProcessStartInfo start)
+    {
+        if (Path.GetDirectoryName(start.FileName) is not { Length: > 0 } folder)
+            return;
+        string path = start.Environment.TryGetValue("PATH", out string? current) ? current ?? "" : "";
+        start.Environment["PATH"] = folder + Path.PathSeparator + path;
+    }
+
     private static void RunTool(string tool, IEnumerable<string> arguments)
     {
         var start = new ProcessStartInfo(tool) { RedirectStandardError = true, RedirectStandardOutput = true };
         foreach (string argument in arguments)
             start.ArgumentList.Add(argument);
+        PutToolFolderOnPath(start);
         Process process;
         try
         {

@@ -76,7 +76,6 @@ public static class SkyShaders
         uniform float uSunDiscBrightness;   // 0: no disc
         uniform float uSunRadius;           // angular radius in radians
         uniform int uStars;
-        uniform vec3 uSunTint;              // the sunlight that reaches the ground, per channel (it lights the clouds)
 
         out vec4 fragColor;
 
@@ -460,8 +459,8 @@ public static class SkyShaders
                 float disc = smoothstep(cos(uSunRadius * 1.15), cos(uSunRadius * 0.85), mu);
                 color += disc * uSunDiscBrightness * transmittance;
 
-                // The clouds are lit by the sunlight that reaches the ground (reddened at sunset) and by the sky's ambient light.
-                gCloudSun = uSunColor * uCloudSunIntensity * uSunTint;
+                // The clouds are lit by the sun (uSunColor is already tinted by the air: reddened at sunset) and the sky's ambient light.
+                gCloudSun = uSunColor * uCloudSunIntensity;
                 gCloudAmbient = uCloudAmbient;
                 color = ApplyClouds(color, dir);
             }

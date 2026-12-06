@@ -28,6 +28,7 @@
 #include "mh_math.h"
 #include "mh_data.h"
 #include "mh_data.c"
+#include "mh_sky.c"
 #include "mh_scene.c"
 #include "mh_shadows.c"
 #include "mh_input.c"
@@ -39,7 +40,6 @@
 
 #ifndef MENHIR_HEADLESS
 #include "mh_gl.c"
-#include "mh_sky.c"
 #include "mh_clouds.c"
 #include "mh_renderer.c"
 #include "mh_post.c"

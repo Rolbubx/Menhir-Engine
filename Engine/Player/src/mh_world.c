@@ -304,6 +304,12 @@ static void mh_world_environment(const mh_world *w, mh_environment *env)
     int has_sun = 0;
     for (int i = 0; i < w->count; i++)
         mh_gather_lights(&w->scenes[i].scene, w->scenes[i].world, w->scenes[i].visible, env, &has_sun);
+    /* The Nishita sky's air reddens and dims the sun (SceneEnvironment.Gather); the active scene's sky counts. */
+    if (w->count > 0 && w->scenes[0].scene.model == 1) {
+        mh_air air = mh_air_from(&w->scenes[0].scene);
+        vec3 tint = mh_sun_transmittance(&air, env->to_sun);
+        env->sun_color = v3(env->sun_color.x * tint.x, env->sun_color.y * tint.y, env->sun_color.z * tint.z);
+    }
 }
 
 /* The first camera of the loaded scenes (whose entity is there), in load order; -1 for none. */

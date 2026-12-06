@@ -238,7 +238,7 @@ public sealed unsafe class GLRenderer : IRenderer
         _skyShader.Set("uSkyTintGamma", new Vector3(tint.X, tint.Y, tint.Z));
         _skyShader.Set("uGroundColor", new Vector3(sky.GroundColor.X, sky.GroundColor.Y, sky.GroundColor.Z));
         _skyShader.Set("uExposure", sky.Exposure);
-        SetNishita(sky, environment);
+        SetNishita(sky);
         SetClouds(sky, environment);
         _gl.BindVertexArray(_emptyVao);
         _gl.DrawArrays(PrimitiveType.Triangles, 0, 3);
@@ -248,7 +248,7 @@ public sealed unsafe class GLRenderer : IRenderer
     }
 
     /// <summary>Uploads the atmosphere of the Nishita model to the sky shader (in use), which ignores it for the Hillaire model.</summary>
-    private void SetNishita(ProceduralSkybox sky, SceneEnvironment environment)
+    private void SetNishita(ProceduralSkybox sky)
     {
         bool nishita = sky.Model == AtmosphereModel.Nishita;
         _skyShader.Set("uModel", nishita ? 1 : 0);
@@ -268,7 +268,6 @@ public sealed unsafe class GLRenderer : IRenderer
         _skyShader.Set("uSunDiscBrightness", NishitaSky.Air.SunDiscBrightness(sky));
         _skyShader.Set("uSunRadius", NishitaSky.Air.SunRadius(sky));
         _skyShader.Set("uStars", sky.Stars ? 1 : 0);
-        _skyShader.Set("uSunTint", NishitaSky.SunTransmittance(sky, environment.ToSun));
     }
 
     /// <summary>

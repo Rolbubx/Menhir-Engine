@@ -274,7 +274,7 @@ static void mh_set_lighting(const mh_scene *scene, const mh_environment *env, co
 }
 
 /* Uploads the atmosphere of the Nishita model to the sky shader (in use), like GLRenderer.SetNishita. */
-static void mh_set_nishita(const mh_scene *scene, const mh_environment *env, vec3 camera)
+static void mh_set_nishita(const mh_scene *scene, vec3 camera)
 {
     mh_set_i("uModel", scene->model == 1 ? 1 : 0);
     if (scene->model != 1)
@@ -292,7 +292,6 @@ static void mh_set_nishita(const mh_scene *scene, const mh_environment *env, vec
     mh_set_f("uSunDiscBrightness", air.sun_disc);
     mh_set_f("uSunRadius", air.sun_radius);
     mh_set_i("uStars", scene->stars ? 1 : 0);
-    mh_set_v3("uSunTint", mh_sun_transmittance(&air, env->to_sun));
 }
 
 /* Uploads the cloud settings of the sky shader (in use) and binds the noise textures, like GLRenderer.SetClouds. */
@@ -371,7 +370,7 @@ static void mh_draw_skybox(mh_renderer *r, const mh_scene *scene, const mh_envir
     mh_set_v3("uSkyTintGamma", scene->sky_tint_gamma);
     mh_set_v3("uGroundColor", scene->ground_color);
     mh_set_f("uExposure", scene->exposure);
-    mh_set_nishita(scene, env, camera);
+    mh_set_nishita(scene, camera);
     mh_set_clouds(r, scene, env, camera);
     glBindVertexArray(r->empty_vao);
     glDrawArrays(GL_TRIANGLES, 0, 3);

@@ -53,7 +53,10 @@ public sealed class SceneEnvironment
     /// <summary>Points towards the sun (the first directional light, or a default direction).</summary>
     public required Vector3 ToSun { get; init; }
 
-    /// <summary>Linear color times intensity of the sun; zero when the scene has no directional light.</summary>
+    /// <summary>
+    /// Linear color times intensity of the sun, tinted by the Nishita sky's air; zero when the scene has no directional
+    /// light (or the sun is below the horizon of a Nishita sky).
+    /// </summary>
     public required Vector3 SunColor { get; init; }
 
     public LightShadows SunShadows { get; init; }
@@ -114,6 +117,10 @@ public sealed class SceneEnvironment
                     light.Shadows, light.ShadowStrength));
             }
         }
+
+        // The Nishita sky's air reddens and dims the sun on its way down (zero below the horizon): its light and shadows follow.
+        if (sky.Model == AtmosphereModel.Nishita)
+            sunColor *= NishitaSky.SunTransmittance(sky, toSun);
 
         (Vector3 top, Vector3 horizon, Vector3 bottom) = SkyModel.Ambient(sky, toSun);
         return new SceneEnvironment

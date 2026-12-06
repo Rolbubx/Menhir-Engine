@@ -23,6 +23,7 @@ public class SceneEnvironmentTests
     public void FirstDirectionalLight_IsTheSun()
     {
         var scene = new Scene();
+        scene.CreateEntity("Sky").Components.Add(new ProceduralSkybox { Model = AtmosphereModel.Hillaire }); // does not tint the sun
         Entity sun = scene.CreateEntity("Sun");
         sun.Transform.Rotation = EulerAngles.ToQuaternion(new Vector3(-90, 0, 0)); // pointing straight down
         sun.Components.Add(new Light { Color = Vector4.One, Intensity = 2 });
@@ -33,6 +34,25 @@ public class SceneEnvironmentTests
 
         Assert.Equal(1f, environment.ToSun.Y, 4);
         Assert.Equal(new Vector3(2), environment.SunColor);
+    }
+
+    [Fact]
+    public void NishitaSky_TintsTheSunAndCutsItBelowTheHorizon()
+    {
+        Scene Build(float pitch)
+        {
+            var scene = new Scene();
+            Entity sun = scene.CreateEntity("Sun");
+            sun.Transform.Rotation = EulerAngles.ToQuaternion(new Vector3(pitch, 0, 0));
+            sun.Components.Add(new Light { Color = Vector4.One, Intensity = 2 });
+            return scene; // no sky component: the default one, Nishita
+        }
+
+        Vector3 noon = SceneEnvironment.Gather(Build(-90)).SunColor;
+        Assert.True(noon.X < 2f && noon.X > 0.5f, $"the air dims the noon sun a little ({noon})");
+        Assert.True(noon.X > noon.Z, "and takes more of the blue than the red");
+
+        Assert.Equal(Vector3.Zero, SceneEnvironment.Gather(Build(90)).SunColor); // pointing up: the sun is under the ground
     }
 
     [Fact]

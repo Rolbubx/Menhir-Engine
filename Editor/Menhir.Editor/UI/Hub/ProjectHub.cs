@@ -729,9 +729,10 @@ public sealed class ProjectHub
         CopyBlock("Or paste this prompt to your agent and let it set things up",
             $"Connect to the Menhir Engine editor through MCP. It is a Streamable HTTP MCP server at {url} " +
             $"that needs the header \"Authorization: Bearer {token}\". Add it to your MCP configuration under the name \"menhir\" " +
-            "(for Claude Code: claude mcp add --transport http menhir <url> --header \"Authorization: Bearer <token>\"), then restart or reload " +
-            "so the tools appear. Its tools are create_script {content, name, type: c|cpp}, read_script {name, from, to or \"MAX\"}, compile, " +
-            "run_script_in_command_bar {content}, play_mode {start|stop}, screenshot and build. Once connected, call compile to check it works.", token);
+            $"(for Claude Code: claude mcp add --transport http menhir {url} --header \"Authorization: Bearer {token}\"), then restart or reload " +
+            "so the tools appear. Its tools are: create_script {name, type: \"c\" or \"cpp\", content}; read_script {name, start (optional, from 1), " +
+            "end (optional, a line number or \"MAX\")}; compile {}; run_script_in_command_bar {content: C statements, run at once}; " +
+            "play_mode {action: \"start\" or \"stop\"}; screenshot {}; build {}. Once connected, call compile to check it works.", token);
         ImGui.EndChild();
     }
 

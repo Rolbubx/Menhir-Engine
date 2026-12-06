@@ -39,6 +39,12 @@ public static class SkyModel
     /// <summary>How bright the ground is next to the sky (the sun alone would make it much brighter than Unity's).</summary>
     private const float GroundLight = 0.35f;
 
+    /// <summary>How much of the Nishita sky's average color becomes ambient light.</summary>
+    private const float NishitaAmbientScale = 0.6f;
+
+    /// <summary>Linear color of the night ambient floor.</summary>
+    private static readonly Vector3 NightAmbientColor = new(0.10f, 0.17f, 0.60f);
+
     private const int ViewSamples = 24;
     private const int SunSamples = 6;
     private const float SkyGroundThreshold = 0.02f;
@@ -50,6 +56,8 @@ public static class SkyModel
     /// </summary>
     public static Vector3 Evaluate(ProceduralSkybox sky, Vector3 direction, Vector3 toSun)
     {
+        if (sky.Model == AtmosphereModel.Nishita)
+            return NishitaSky.Evaluate(sky, direction, toSun);
         Scatter(sky, direction, toSun, out Vector3 skyColor, out Vector3 groundColor, out _);
         // Blend sky and ground over a thin band at the horizon.
         float t = Math.Clamp(-direction.Y / SkyGroundThreshold, 0f, 1f);
@@ -99,7 +107,8 @@ public static class SkyModel
     public static (Vector3 Top, Vector3 Horizon, Vector3 Bottom) Ambient(ProceduralSkybox sky, Vector3 toSun)
     {
         // Gathered every frame but changing rarely: keep the last answer.
-        var key = (sky.SkyTint, sky.GroundColor, sky.Exposure, sky.AtmosphereThickness, sky.AmbientIntensity, toSun);
+        var key = new AmbientKey(sky.Model, sky.SkyTint, sky.GroundColor, sky.Exposure, sky.AtmosphereThickness,
+            sky.AmbientIntensity, toSun, NishitaSky.Air.From(sky), sky.NightAmbient);
         if (_lastAmbient is { } last && last.Key == key)
             return last.Value;
         var value = ComputeAmbient(sky, toSun);
@@ -107,7 +116,10 @@ public static class SkyModel
         return value;
     }
 
-    private sealed record AmbientCache((Vector4, Vector4, float, float, float, Vector3) Key, (Vector3, Vector3, Vector3) Value);
+    private readonly record struct AmbientKey(AtmosphereModel Model, Vector4 SkyTint, Vector4 GroundColor, float Exposure,
+        float Thickness, float Intensity, Vector3 ToSun, NishitaSky.Air Air, float Night);
+
+    private sealed record AmbientCache(AmbientKey Key, (Vector3, Vector3, Vector3) Value);
 
     private static volatile AmbientCache? _lastAmbient;
 
@@ -128,6 +140,13 @@ public static class SkyModel
             bottom += Evaluate(sky, Dir(-0.5f), toSun);
         }
         float scale = sky.AmbientIntensity / azimuths;
+        if (sky.Model == AtmosphereModel.Nishita)
+        {
+            // A share of the sky's color lights the scene, plus a faint bluish floor (moon and starlight) so the night is never black.
+            scale *= NishitaAmbientScale;
+            Vector3 night = NightAmbientColor * (sky.NightAmbient * sky.AmbientIntensity);
+            return (top * scale + night, horizon * scale + night, bottom * scale + night);
+        }
         return (top * scale, horizon * scale, bottom * scale);
     }
 

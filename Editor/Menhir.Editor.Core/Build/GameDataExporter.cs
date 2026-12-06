@@ -157,6 +157,15 @@ public static class GameDataExporter
         w.Vec3(Xyz(ColorSpace.LinearToGamma(sky.SkyTint)));
         w.Vec3(Xyz(sky.GroundColor));
         w.F32(sky.Exposure);
+        w.U32((uint)sky.Model);
+        w.F32(sky.Brightness);
+        w.F32(sky.PlanetRadius);
+        w.F32(sky.AtmosphereHeight);
+        w.F32(sky.MieCoefficient);
+        w.F32(sky.RayleighScaleHeight);
+        w.F32(sky.MieScaleHeight);
+        w.F32(sky.MieAnisotropy);
+        w.Bool(sky.Stars);
         w.Bool(sky.Clouds);
         w.F32(sky.CloudCoverage);
         w.F32(sky.CloudDensity);

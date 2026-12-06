@@ -163,6 +163,9 @@ The viewport renders like URP: scenes are lit and drawn in HDR, then post-proces
 - **Procedural Skybox** component: Unity's Skybox/Procedural (Rayleigh and Mie scattering), with the
   same settings and defaults (sun disk, sun size and convergence, atmosphere thickness, sky tint, ground
   color, exposure). The sky also gives the ambient light. Scenes without one use the defaults.
+  Its **Model** picks the atmosphere: *Hillaire* (the Unity-like sky above, with ozone and multiple scattering) or
+  *Nishita* (the default, the Solcite engine's sky: single scattering with an adjustable planet, air and haze, the
+  camera's altitude, stars, a faint night ambient light, and sunlight that the air reddens for the clouds).
   It also draws **volumetric clouds** (same technique as the Solcite engine's): a slab of tileable
   Perlin-Worley noise that the sky shader ray-marches (Beer-Lambert absorption, silver lining, self-shadowing
   towards the sun, the sky's light on the shaded sides), with random weather that drifts with the wind and

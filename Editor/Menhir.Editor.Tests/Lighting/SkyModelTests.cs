@@ -4,6 +4,7 @@ using Menhir.Editor.Scenes;
 
 namespace Menhir.Editor.Tests.Lighting;
 
+/// <summary>The Hillaire model (the Nishita one is in <see cref="NishitaSkyTests"/>).</summary>
 public class SkyModelTests
 {
     private static readonly ProceduralSkybox Sky = new();
@@ -40,14 +41,14 @@ public class SkyModelTests
     public void Exposure_ScalesTheSky()
     {
         Vector3 normal = SkyModel.Evaluate(Sky, Dir(0, 0.3f, 1), Noon);
-        Vector3 doubled = SkyModel.Evaluate(new ProceduralSkybox { Exposure = Sky.Exposure * 2 }, Dir(0, 0.3f, 1), Noon);
+        Vector3 doubled = SkyModel.Evaluate(new ProceduralSkybox { Model = AtmosphereModel.Hillaire, Exposure = Sky.Exposure * 2 }, Dir(0, 0.3f, 1), Noon);
         Assert.Equal(normal.X * 2, doubled.X, 3);
     }
 
     [Fact]
     public void Ground_FollowsTheGroundColor()
     {
-        var green = new ProceduralSkybox { GroundColor = new Vector4(0, 1, 0, 1) };
+        var green = new ProceduralSkybox { Model = AtmosphereModel.Hillaire, GroundColor = new Vector4(0, 1, 0, 1) };
         Vector3 ground = SkyModel.Evaluate(green, -Vector3.UnitY, Noon);
         Assert.True(ground.Y > ground.X && ground.Y > ground.Z);
     }
@@ -58,7 +59,7 @@ public class SkyModelTests
         var (top, _, bottom) = SkyModel.Ambient(Sky, Noon);
         Assert.True(top.Length() > bottom.Length());
 
-        var (dimTop, _, _) = SkyModel.Ambient(new ProceduralSkybox { AmbientIntensity = 0.5f }, Noon);
+        var (dimTop, _, _) = SkyModel.Ambient(new ProceduralSkybox { Model = AtmosphereModel.Hillaire, AmbientIntensity = 0.5f }, Noon);
         Assert.Equal(top.Y * 0.5f, dimTop.Y, 4);
     }
 }

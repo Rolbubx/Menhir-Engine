@@ -183,6 +183,8 @@ typedef struct {
     float sun_size, sun_size_convergence, atmosphere_thickness;
     vec3 sky_tint_gamma, ground_color;
     float exposure;
+    int model, stars; /* the Nishita sky (mh_sky.c): */
+    float brightness, planet_radius, atmosphere_height, mie_coefficient, rayleigh_height, mie_height, mie_anisotropy;
     int clouds, cloud_seed;
     float cloud_coverage, cloud_density, cloud_altitude, cloud_thickness, cloud_size, cloud_detail, cloud_variation,
         cloud_evolution, cloud_wind_speed, cloud_sun_intensity, cloud_ambient_intensity, cloud_anisotropy;

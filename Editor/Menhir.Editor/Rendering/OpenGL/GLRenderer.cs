@@ -238,12 +238,37 @@ public sealed unsafe class GLRenderer : IRenderer
         _skyShader.Set("uSkyTintGamma", new Vector3(tint.X, tint.Y, tint.Z));
         _skyShader.Set("uGroundColor", new Vector3(sky.GroundColor.X, sky.GroundColor.Y, sky.GroundColor.Z));
         _skyShader.Set("uExposure", sky.Exposure);
+        SetNishita(sky, environment);
         SetClouds(sky, environment);
         _gl.BindVertexArray(_emptyVao);
         _gl.DrawArrays(PrimitiveType.Triangles, 0, 3);
 
         _gl.DepthFunc(DepthFunction.Less);
         _gl.DepthMask(true);
+    }
+
+    /// <summary>Uploads the atmosphere of the Nishita model to the sky shader (in use), which ignores it for the Hillaire model.</summary>
+    private void SetNishita(ProceduralSkybox sky, SceneEnvironment environment)
+    {
+        bool nishita = sky.Model == AtmosphereModel.Nishita;
+        _skyShader.Set("uModel", nishita ? 1 : 0);
+        if (!nishita)
+            return;
+
+        NishitaSky.Air air = NishitaSky.Air.From(sky);
+        _skyShader.Set("uBetaR", air.Rayleigh);
+        _skyShader.Set("uBetaM", air.Mie);
+        _skyShader.Set("uHr", air.RayleighHeight);
+        _skyShader.Set("uHm", air.MieHeight);
+        _skyShader.Set("uMieG", air.MieG);
+        _skyShader.Set("uPlanetRadius", air.PlanetRadius);
+        _skyShader.Set("uAtmosphereRadius", air.TopRadius);
+        _skyShader.Set("uCameraHeightKm", Math.Clamp(_view.CameraPosition.Y * 0.001f, 0.002f, 50f));   // world units are metres
+        _skyShader.Set("uSkyIntensity", air.Intensity);
+        _skyShader.Set("uSunDiscBrightness", NishitaSky.Air.SunDiscBrightness(sky));
+        _skyShader.Set("uSunRadius", NishitaSky.Air.SunRadius(sky));
+        _skyShader.Set("uStars", sky.Stars ? 1 : 0);
+        _skyShader.Set("uSunTint", NishitaSky.SunTransmittance(sky, environment.ToSun));
     }
 
     /// <summary>

@@ -62,6 +62,21 @@ public static class SkyShaders
         uniform float uCloudEvolution;
         uniform float uCloudWeatherScale;   // 1 / metres of the weather pattern
         uniform float uCloudVariation;
+        // The Nishita model (AtmosphereModel.Nishita): kilometres. See NishitaSky.
+        uniform int uModel;                 // 0 Hillaire (the code above), 1 Nishita
+        uniform vec3 uBetaR;                // Rayleigh scattering per km
+        uniform float uBetaM;               // Mie scattering per km
+        uniform float uHr;                  // scale heights in km
+        uniform float uHm;
+        uniform float uMieG;
+        uniform float uPlanetRadius;
+        uniform float uAtmosphereRadius;
+        uniform float uCameraHeightKm;
+        uniform float uSkyIntensity;        // brightness times exposure
+        uniform float uSunDiscBrightness;   // 0: no disc
+        uniform float uSunRadius;           // angular radius in radians
+        uniform int uStars;
+        uniform vec3 uSunTint;              // the sunlight that reaches the ground, per channel (it lights the clouds)
 
         out vec4 fragColor;
 
@@ -339,9 +354,130 @@ public static class SkyShaders
         }
 
 
+        // ---- the Nishita model: single scattering, Rayleigh and Mie (the Solcite engine's sky) -----------------
+
+        bool RaySphere(vec3 origin, vec3 dir, float radius, out float t0, out float t1)
+        {
+            float b = dot(origin, dir);
+            float c = dot(origin, origin) - radius * radius;
+            float disc = b * b - c;
+            if (disc < 0.0) { t0 = 0.0; t1 = 0.0; return false; }
+            float s = sqrt(disc);
+            t0 = -b - s;
+            t1 = -b + s;
+            return true;
+        }
+
+        float Hash31(vec3 p)
+        {
+            p = fract(p * 0.1031);
+            p += dot(p, p.zyx + 31.32);
+            return fract((p.x + p.y) * p.z);
+        }
+
+        vec3 StarField(vec3 dir)
+        {
+            vec3 scaled = dir * 500.0;
+            vec3 cell = floor(scaled);
+            float h = Hash31(cell);
+            float d = length(fract(scaled) - 0.5);
+            float star = smoothstep(0.9985, 1.0, h) * smoothstep(0.5, 0.15, d);
+            float temperature = Hash31(cell + 17.0);
+            vec3 tint = mix(vec3(1.0, 0.8, 0.65), vec3(0.7, 0.8, 1.0), temperature);
+            return tint * star * (0.4 + 0.6 * Hash31(cell + 5.0));
+        }
+
+        const int kNishitaViewSteps = 16;
+        const int kNishitaLightSteps = 8;
+
+        vec3 NishitaAtmosphere(vec3 dir)
+        {
+            vec3 origin = vec3(0.0, uPlanetRadius + uCameraHeightKm, 0.0);
+
+            float t0, t1;
+            if (!RaySphere(origin, dir, uAtmosphereRadius, t0, t1)) return vec3(0.0);
+            t0 = max(t0, 0.0);
+
+            float p0, p1;
+            bool hitsPlanet = RaySphere(origin, dir, uPlanetRadius, p0, p1) && p0 > 0.0;
+            float tMax = hitsPlanet ? p0 : t1;
+
+            float mu = dot(dir, uToSun);
+            float g = uMieG;
+            float phaseR = 3.0 / (16.0 * PI) * (1.0 + mu * mu);
+            float phaseM = 3.0 / (8.0 * PI) * ((1.0 - g * g) * (1.0 + mu * mu))
+                         / ((2.0 + g * g) * pow(1.0 + g * g - 2.0 * g * mu, 1.5));
+
+            float ds = (tMax - t0) / float(kNishitaViewSteps);
+            float odR = 0.0, odM = 0.0;
+            vec3 sumR = vec3(0.0), sumM = vec3(0.0);
+
+            for (int i = 0; i < kNishitaViewSteps; ++i)
+            {
+                vec3 pos = origin + dir * (t0 + ds * (float(i) + 0.5));
+                float h = length(pos) - uPlanetRadius;
+                float hr = exp(-h / uHr) * ds;
+                float hm = exp(-h / uHm) * ds;
+                odR += hr;
+                odM += hm;
+
+                float s0, s1;
+                if (RaySphere(pos, uToSun, uPlanetRadius, s0, s1) && s0 > 0.0) continue; // planet shadow
+                float l0, l1;
+                RaySphere(pos, uToSun, uAtmosphereRadius, l0, l1);
+
+                float lds = l1 / float(kNishitaLightSteps);
+                float lodR = 0.0, lodM = 0.0;
+                for (int j = 0; j < kNishitaLightSteps; ++j)
+                {
+                    float lh = length(pos + uToSun * (lds * (float(j) + 0.5))) - uPlanetRadius;
+                    lodR += exp(-lh / uHr) * lds;
+                    lodM += exp(-lh / uHm) * lds;
+                }
+
+                vec3 tau = uBetaR * (odR + lodR) + vec3(uBetaM * 1.1) * (odM + lodM);
+                vec3 attenuation = exp(-tau);
+                sumR += attenuation * hr;
+                sumM += attenuation * hm;
+            }
+
+            vec3 color = (sumR * uBetaR * phaseR + sumM * uBetaM * phaseM) * uSkyIntensity;
+            vec3 transmittance = exp(-(uBetaR * odR + vec3(uBetaM * 1.1) * odM));
+
+            if (hitsPlanet)
+            {
+                // Rough ground: its color lit by the sun and the sky, dimmed by the air in between.
+                float daylight = smoothstep(-0.1, 0.3, uToSun.y);
+                color += uGroundColor * transmittance * uSkyIntensity * 0.07 * daylight;
+            }
+            else
+            {
+                float night = 1.0 - smoothstep(-0.15, 0.02, uToSun.y);
+                if (uStars != 0 && night > 0.0)
+                    color += StarField(dir) * night * 6.0 * transmittance;
+
+                // Sun disc, reddened and dimmed by the atmosphere along the view ray.
+                float disc = smoothstep(cos(uSunRadius * 1.15), cos(uSunRadius * 0.85), mu);
+                color += disc * uSunDiscBrightness * transmittance;
+
+                // The clouds are lit by the sunlight that reaches the ground (reddened at sunset) and by the sky's ambient light.
+                gCloudSun = uSunColor * uCloudSunIntensity * uSunTint;
+                gCloudAmbient = uCloudAmbient;
+                color = ApplyClouds(color, dir);
+            }
+            return color;
+        }
+
+
         void main()
         {
             vec3 eyeRay = normalize(vRay);
+
+            if (uModel == 1)
+            {
+                fragColor = vec4(NishitaAtmosphere(eyeRay), 1.0);
+                return;
+            }
 
             // The tint shifts the wavelengths the air scatters (gray: the real air).
             vec3 w = mix(vec3(0.5), vec3(0.8), vec3(1.0) - uSkyTintGamma);

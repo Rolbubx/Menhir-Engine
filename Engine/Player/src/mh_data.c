@@ -272,6 +272,15 @@ static void mh_load_scene(mh_data *data, int index, mh_scene *scene)
     scene->sky_tint_gamma = mh_vec3(&r);
     scene->ground_color = mh_vec3(&r);
     scene->exposure = mh_f32(&r);
+    scene->model = (int)mh_u32(&r);
+    scene->brightness = mh_f32(&r);
+    scene->planet_radius = mh_f32(&r);
+    scene->atmosphere_height = mh_f32(&r);
+    scene->mie_coefficient = mh_f32(&r);
+    scene->rayleigh_height = mh_f32(&r);
+    scene->mie_height = mh_f32(&r);
+    scene->mie_anisotropy = mh_f32(&r);
+    scene->stars = (int)mh_u32(&r);
     scene->clouds = (int)mh_u32(&r);
     scene->cloud_coverage = mh_f32(&r);
     scene->cloud_density = mh_f32(&r);

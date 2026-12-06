@@ -11,6 +11,19 @@ public enum SunDisk
     HighQuality,
 }
 
+/// <summary>The scattering model behind the sky.</summary>
+public enum AtmosphereModel
+{
+    /// <summary>Hillaire's atmosphere (Rayleigh, Mie and ozone layers, multiple scattering, a lit ground), as in Unity's procedural sky.</summary>
+    Hillaire,
+
+    /// <summary>
+    /// The Solcite engine's sky: single scattering (Nishita 1993) with Rayleigh and Mie particles, an adjustable planet and
+    /// air, the camera's altitude, stars, and a sun that the air reddens.
+    /// </summary>
+    Nishita,
+}
+
 /// <summary>
 /// Semi-physical sky (Rayleigh and Mie scattering of the sun's light), with the same settings
 /// and defaults as Unity's Skybox/Procedural, the default sky of URP. Its sun follows the
@@ -20,6 +33,9 @@ public enum SunDisk
 [ComponentCategory("Rendering")]
 public sealed class ProceduralSkybox : Component
 {
+    [Tooltip("Hillaire: Unity-like sky with ozone and multiple scattering. Nishita: the Solcite engine's sky, with an adjustable atmosphere and stars.")]
+    public AtmosphereModel Model { get; set; } = AtmosphereModel.Nishita;
+
     public SunDisk SunDisk { get; set; } = SunDisk.HighQuality;
 
     [Range(0, 1)]
@@ -43,6 +59,43 @@ public sealed class ProceduralSkybox : Component
     [Range(0, 8)]
     [Tooltip("Strength of the ambient light coming from the sky.")]
     public float AmbientIntensity { get; set; } = 1f;
+
+    // ---- Nishita model only ------------------------------------------------------------------------
+
+    [Range(0, 60)]
+    [Tooltip("Nishita: brightness of the scattered light (before Exposure).")]
+    public float Brightness { get; set; } = 15.4f;
+
+    [Range(1000, 10000)]
+    [Tooltip("Nishita: radius of the planet in km.")]
+    public float PlanetRadius { get; set; } = 6360f;
+
+    [Range(10, 200)]
+    [Tooltip("Nishita: height of the atmosphere in km.")]
+    public float AtmosphereHeight { get; set; } = 60f;
+
+    [Range(0, 0.2f)]
+    [Tooltip("Nishita: Mie scattering per km at sea level (haze and dust: higher is hazier, whiter around the sun).")]
+    public float MieCoefficient { get; set; } = 21e-3f;
+
+    [Range(1, 20)]
+    [Tooltip("Nishita: how fast the air thins out with height, in km.")]
+    public float RayleighScaleHeight { get; set; } = 7.994f;
+
+    [Range(0.1f, 5)]
+    [Tooltip("Nishita: how fast the haze thins out with height, in km.")]
+    public float MieScaleHeight { get; set; } = 1.2f;
+
+    [Range(0, 0.99f)]
+    [Tooltip("Nishita: how strongly the haze scatters towards the sun (0 evenly).")]
+    public float MieAnisotropy { get; set; } = 0.76f;
+
+    [Tooltip("Nishita: stars in the night sky.")]
+    public bool Stars { get; set; } = true;
+
+    [Range(0, 1)]
+    [Tooltip("Nishita: faint moon and starlight added to the ambient light when the sky is dark.")]
+    public float NightAmbient { get; set; } = 0.04f;
 
     // ---- volumetric clouds -------------------------------------------------------------------------
     // A slab of 3D noise that the sky shader ray-marches (distances in metres, world space), lit by

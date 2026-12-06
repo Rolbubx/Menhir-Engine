@@ -39,6 +39,9 @@ A type and id pair is unique. Unknown chunk types are ignored by readers.
 1. `string` name.
 2. Sky: `u32` sun disk (0 none, 1 simple, 2 high quality), `f32` sun size, `f32` sun size convergence,
    `f32` atmosphere thickness, `vec3` sky tint (gamma), `vec3` ground color, `f32` exposure.
+   Then the atmosphere model: `u32` model (0 Hillaire, 1 Nishita), and for Nishita `f32` brightness, `f32` planet radius (km),
+   `f32` atmosphere height (km), `f32` Mie coefficient, `f32` Rayleigh scale height, `f32` Mie scale height,
+   `f32` Mie anisotropy, `bool` stars (always written).
    Then the volumetric clouds (`ProceduralSkybox`): `bool` on, `f32` coverage, `f32` density, `f32` altitude (m),
    `f32` thickness (m), `f32` size (m), `f32` detail, `f32` variation, `f32` evolution, `f32` wind speed (m/s),
    `vec2` wind direction (unit, x and z), `f32` sun intensity, `f32` ambient intensity, `f32` anisotropy,

@@ -147,8 +147,9 @@ public static partial class ScriptCompiler
     /// </summary>
     /// <param name="engineDirectory">The repository's Engine/ folder.</param>
     /// <param name="noAudio">Without miniaudio (sounds do nothing), for tests.</param>
+    /// <param name="release">Optimized, without debug information: the game's GameAssembly, not Play mode's library.</param>
     public static ScriptCompileResult CompileLibrary(Project project, string engineDirectory, string library, bool noAudio = false,
-        IEnumerable<string>? extraScripts = null)
+        IEnumerable<string>? extraScripts = null, bool release = false)
     {
         string compiler = Build.Toolchain.ResolveCompiler(project.Settings.Build.Compiler);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(library))!);
@@ -180,13 +181,14 @@ public static partial class ScriptCompiler
         string output = "";
         bool failed = false;
 
+        string[] optimization = release ? ["-O2"] : ["-O1", "-g"];
         List<string> sources = [.. scripts, .. ApiSources(engineDirectory)];
         foreach (string source in sources)
         {
             bool cpp = Build.PlayerBuilder.IsCpp(source);
             List<string> flags = cpp
-                ? new List<string>(Build.PlayerBuilder.CppScriptFlags(engineDirectory)) { "-O1", "-g", "-DMH_BUILD_LIBRARY" }
-                : ["-std=gnu11", "-Wall", "-ffp-contract=off", "-O1", "-g", "-DMH_BUILD_LIBRARY", .. Build.PlayerBuilder.ScriptFlags(engineDirectory)];
+                ? new List<string>(Build.PlayerBuilder.CppScriptFlags(engineDirectory)) { .. optimization, "-DMH_BUILD_LIBRARY" }
+                : ["-std=gnu11", "-Wall", "-ffp-contract=off", .. optimization, "-DMH_BUILD_LIBRARY", .. Build.PlayerBuilder.ScriptFlags(engineDirectory)];
             if (pic)
                 flags.Add("-fPIC");
             if (audio == null)

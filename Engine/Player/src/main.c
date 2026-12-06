@@ -181,7 +181,7 @@ int main(int argc, char **argv)
 {
     mh_options options = mh_parse(argc, argv);
 #ifdef MENHIR_SCRIPTS
-    mh_scripts_init(); /* the scripts get the engine before the first scene loads */
+    mh_scripts_init(argc > 0 ? argv[0] : ""); /* the scripts get the engine before the first scene loads */
 #endif
     if (options.dump)
         mh_log_mode = MH_LOG_STDERR;

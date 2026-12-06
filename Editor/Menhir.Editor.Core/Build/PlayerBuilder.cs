@@ -32,6 +32,9 @@ public sealed class PlayerBuilder
     // No fused multiply-adds: float results then match the editor's (and the scripts' in Play mode).
     private static readonly string[] PlayerFlags = ["-std=gnu11", "-Wall", "-ffp-contract=off"];
 
+    /// <summary>The file name of GLFW as a shared library on this platform: glfw3.dll, libglfw3.so or libglfw3.dylib.</summary>
+    public static string GlfwLibraryFileName => Platform.GlfwLibraryName;
+
     public static string ExecutableName(string name) =>
         RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? name + ".exe" : name;
 
@@ -66,6 +69,30 @@ public sealed class PlayerBuilder
         if (cpp)
             arguments.AddRange(CxxLinkFlags);
         RunTool(cpp ? CxxCompiler : Compiler, arguments);
+    }
+
+    /// <summary>
+    /// The game as separate files, like a Unity build: <paramref name="executable"/> is the player without scripts,
+    /// linked against GLFW as a shared library (glfw3.dll, which is copied next to it) and loading
+    /// GameAssembly (<see cref="Scripting.ScriptCompiler.CompileLibrary"/>, copied by the caller) when it starts.
+    /// </summary>
+    /// <param name="glfwDirectory">Where GLFW is kept compiled (see <see cref="PrepareGlfw"/>); the cache directory when null.</param>
+    public void BuildWithLibraries(string mainC, string executable, string cacheDirectory, Action<string>? log = null,
+        string? glfwDirectory = null)
+    {
+        string glfw = GlfwSharedLibrary(glfwDirectory ?? cacheDirectory, log);
+        string directory = Path.GetDirectoryName(Path.GetFullPath(executable))!;
+        File.Copy(glfw, Path.Combine(directory, Path.GetFileName(glfw)), overwrite: true);
+
+        log?.Invoke($"Compiling {Path.GetFileName(mainC)}");
+        var arguments = new List<string>(PlayerFlags)
+        {
+            "-O2", "-DMENHIR_SCRIPTS", "-DMENHIR_SCRIPTS_DLL", "-I", ScriptingInclude, "-I", Path.Combine(GlfwDirectory, "include"),
+        };
+        arguments.AddRange(Platform.ProgramDefines);
+        arguments.AddRange([mainC, glfw, "-o", executable]);
+        arguments.AddRange(Platform.ProgramLinkFlags);
+        RunTool(Compiler, arguments);
     }
 
     /// <summary>Compiles the player without OpenGL or a window (only <c>--dump</c> and <c>--simulate</c> work), for tests.</summary>
@@ -214,6 +241,41 @@ public sealed class PlayerBuilder
         return [library];
     }
 
+    /// <summary>
+    /// GLFW as a shared library (glfw3.dll, libglfw3.so, libglfw3.dylib), compiled once into
+    /// <paramref name="cacheDirectory"/> next to the static one, then kept.
+    /// </summary>
+    public string GlfwSharedLibrary(string cacheDirectory, Action<string>? log = null)
+    {
+        string directory = Path.Combine(cacheDirectory, $"glfw-3.4-{Platform.Name}-shared");
+        string library = Path.Combine(directory, Platform.GlfwLibraryName);
+        if (File.Exists(library))
+            return library;
+
+        log?.Invoke("Compiling GLFW as a shared library (once, then kept in the cache)");
+        Directory.CreateDirectory(directory);
+        string[] sources = Platform.GlfwSources;
+        string[] objects = sources.Select(f => Path.Combine(directory, Path.GetFileNameWithoutExtension(f) + ".o")).ToArray();
+        for (int i = 0; i < objects.Length; i++)
+        {
+            if (File.Exists(objects[i]))
+                continue;
+            // Into a temporary file first: closing the editor in the middle must not leave half an object.
+            string partialObject = objects[i] + ".tmp";
+            var arguments = new List<string> { "-c", "-O2", Path.Combine(GlfwDirectory, "src", sources[i]), "-o", partialObject, "-D_GLFW_BUILD_DLL" };
+            arguments.AddRange(Platform.GlfwDefines);
+            arguments.AddRange(Platform.SharedCompileFlags);
+            Run(arguments);
+            File.Move(partialObject, objects[i], overwrite: true);
+        }
+
+        string partial = library + ".tmp";
+        File.Delete(partial);
+        RunTool(Compiler, [.. Platform.SharedLinkFlags, .. objects, "-o", partial, .. Platform.SharedLibraries]);
+        File.Move(partial, library, overwrite: true);
+        return library;
+    }
+
     private void Run(IEnumerable<string> arguments) => RunTool(Compiler, arguments);
 
     /// <summary>
@@ -281,6 +343,42 @@ public sealed class PlayerBuilder
             "windows" => ["-D_GLFW_WIN32", "-DUNICODE", "-D_UNICODE"],
             "macos" => ["-D_GLFW_COCOA"],
             _ => ["-D_GLFW_X11", "-D_DEFAULT_SOURCE"],
+        };
+
+        /// <summary>glfw3.dll, libglfw3.so or libglfw3.dylib.</summary>
+        public static string GlfwLibraryName => Name switch
+        {
+            "windows" => "glfw3.dll",
+            "macos" => "libglfw3.dylib",
+            _ => "libglfw3.so",
+        };
+
+        public static string[] SharedCompileFlags => Name == "windows" ? [] : ["-fPIC"];
+
+        /// <summary>The library's name is recorded in the program that uses it (soname, install name), so it is found next to it.</summary>
+        public static string[] SharedLinkFlags => Name switch
+        {
+            "windows" => ["-shared", "-static-libgcc"],
+            "macos" => ["-dynamiclib", "-install_name", "@rpath/libglfw3.dylib"],
+            _ => ["-shared", "-Wl,-soname,libglfw3.so"],
+        };
+
+        public static string[] SharedLibraries => Name switch
+        {
+            "windows" => ["-lgdi32"],
+            "macos" => ["-framework", "Cocoa", "-framework", "IOKit", "-framework", "CoreFoundation", "-framework", "QuartzCore"],
+            _ => ["-lm", "-ldl", "-lpthread"],
+        };
+
+        /// <summary>For a program that uses the shared GLFW.</summary>
+        public static string[] ProgramDefines => Name == "windows" ? ["-DGLFW_DLL"] : [];
+
+        /// <summary>For a program that uses the shared GLFW and loads GameAssembly: the libraries are looked for next to it.</summary>
+        public static string[] ProgramLinkFlags => Name switch
+        {
+            "windows" => ["-mwindows", "-static-libgcc"],
+            "macos" => ["-Wl,-rpath,@executable_path"],
+            _ => ["-lm", "-ldl", "-lpthread", "-Wl,-rpath,$ORIGIN"],
         };
 
         public static string[] LinkFlags => Name switch

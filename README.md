@@ -3,7 +3,9 @@
 A personal game engine with a Unity-like editor in C#. Games are scripted in C or C++
 ([Docs/Scripting.md](Docs/Scripting.md)): the editor's Play mode compiles the scripts into a library it
 loads, and **File → Build** makes a native game: one `main.c` (OpenGL + GLFW, the same rendering as the
-editor) compiled with the scripts, and its `GameData.binchunk` ([Engine/README](Engine/README.md)).
+editor) compiled with the scripts, and its `GameData.binchunk` ([Engine/README](Engine/README.md)). With
+**Project Settings → Build → Layout: SeparateLibraries** the game is a folder like a Unity build instead:
+`Name.exe`, `glfw3.dll` (window and OpenGL), `GameAssembly.dll` (the scripts) and the data.
 
 | Folder        | What                                                      |
 |---------------|-----------------------------------------------------------|

@@ -8,13 +8,18 @@
 #include <string.h>
 #include <menhir_abi.h>
 
-/* From the runtime (menhir_script.c, menhir_runtime.c). */
+/* From the runtime (menhir_script.c, menhir_runtime.c): linked with the player, or (MENHIR_SCRIPTS_DLL) loaded from
+   GameAssembly, where the same names are function pointers. */
+#ifdef MENHIR_SCRIPTS_DLL
+#include "mh_assembly.c"
+#else
 void mh_bind(const mh_api *api);
 int32_t mh_script_type_count(void);
 const mh_script_type *mh_script_type_at(int32_t index);
 void mh_runtime_update(void);
 void mh_runtime_fixed_step(void);
 void mh_runtime_shutdown(void);
+#endif
 
 static mh_world *mh_host_world;
 static const mh_input *mh_host_input; /* this frame's (empty while the first scene loads) */
@@ -768,5 +773,13 @@ static const mh_api mh_native_api = {
     mh_api_child_count, mh_api_child_at, mh_api_set_parent, mh_api_script_at, mh_api_asset_path, mh_api_main_camera,
 };
 
-/* Before the first scene loads. */
-static void mh_scripts_init(void) { mh_bind(&mh_native_api); }
+/* Before the first scene loads. argv0 is where the game's assembly is looked for (MENHIR_SCRIPTS_DLL). */
+static void mh_scripts_init(const char *argv0)
+{
+#ifdef MENHIR_SCRIPTS_DLL
+    mh_assembly_load(argv0);
+#else
+    (void)argv0;
+#endif
+    mh_bind(&mh_native_api);
+}

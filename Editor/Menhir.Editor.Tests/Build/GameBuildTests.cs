@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.RegularExpressions;
 using Menhir.Editor.Build;
 using Menhir.Editor.Projects;
@@ -74,6 +75,48 @@ public sealed class GameBuildTests : IDisposable
         List<Chunk> chunks = BinChunkReader.Read(File.ReadAllBytes(Path.Combine(result.Directory, GameBuild.DataFileName)));
         Assert.Equal(["GAME", "SCNE"], chunks.Select(c => BinChunk.TypeName(c.Type)).Distinct());
         Assert.Contains(log, line => line.Contains("main.c"));
+    }
+
+    [Fact]
+    public void Run_WithSeparateLibraries_MakesAFolderLikeAUnityBuild()
+    {
+        Project project = Project.Create(_root, "My Game");
+        project.Settings.Build.Layout = BuildLayout.SeparateLibraries;
+        project.Assets.Refresh();
+        GameBuildResult result = GameBuild.Run(project, Engine, null, null, _ => { });
+
+        // The executable, GLFW (the window and OpenGL), the scripts' assembly and the data: no main.c, no objects.
+        string[] expected =
+        [
+            PlayerBuilder.ExecutableName("My_Game"), PlayerBuilder.GlfwLibraryFileName, GameBuild.AssemblyFileName, GameBuild.DataFileName,
+        ];
+        Assert.Equal(expected.Order(StringComparer.Ordinal),
+            Directory.GetFiles(result.Directory).Select(Path.GetFileName).Order(StringComparer.Ordinal)!);
+        Assert.Equal(Path.Combine(project.RootPath, "Build", "My_Game", PlayerBuilder.ExecutableName("My_Game")), result.Executable);
+
+        // It starts from anywhere, finds its libraries next to it (so GameAssembly loaded) and its data.
+        var start = new ProcessStartInfo(result.Executable) { WorkingDirectory = _root, RedirectStandardOutput = true, RedirectStandardError = true };
+        start.ArgumentList.Add("--dump");
+        using Process game = Process.Start(start)!;
+        Task<string> error = game.StandardError.ReadToEndAsync();
+        game.StandardOutput.ReadToEnd();
+        game.WaitForExit();
+        Assert.True(game.ExitCode == 0, error.Result);
+    }
+
+    [Fact]
+    public void Run_RemovesWhatTheOtherLayoutLeft()
+    {
+        Project project = Project.Create(_root, "Game");
+        project.Assets.Refresh();
+        project.Settings.Build.Layout = BuildLayout.SeparateLibraries;
+        GameBuildResult libraries = GameBuild.Run(project, Engine, null, null, _ => { });
+        project.Settings.Build.Layout = BuildLayout.SingleExecutable;
+        GameBuild.Run(project, Engine, null, null, _ => { });
+
+        Assert.False(File.Exists(Path.Combine(libraries.Directory, GameBuild.AssemblyFileName)));
+        Assert.False(File.Exists(Path.Combine(libraries.Directory, PlayerBuilder.GlfwLibraryFileName)));
+        Assert.True(File.Exists(Path.Combine(libraries.Directory, "main.c")));
     }
 
     [Fact]

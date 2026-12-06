@@ -42,6 +42,13 @@ game's scripts, which run each frame in the same order as in the editor's Play m
 scenes, the fly cameras, every entity's transform and the log; the editor's tests compile the player with
 `-DMENHIR_HEADLESS` and compare both with what the editor computes (with scripts: with Play mode).
 
+**Project Settings → Build → Layout: SeparateLibraries** makes the game like a Unity build, in one folder:
+`Name.exe` (the player, compiled with `MENHIR_SCRIPTS_DLL`), `glfw3.dll` (GLFW as a shared library: the window and
+OpenGL), `GameAssembly.dll` (the project's scripts, the scripting runtime and miniaudio, compiled as for Play mode),
+`GameData.binchunk` and `Assets/`. The executable loads `GameAssembly` from its own folder when it starts
+(`src/mh_assembly.c`), so the folder works from anywhere (on Linux: `libglfw3.so` and `GameAssembly.so`, found
+through `$ORIGIN`). `SingleExecutable` (the default) keeps everything in one file.
+
 Building needs GCC or Clang (set in **Project Settings → Build**). On Linux, GLFW uses X11 and needs its
 development headers to compile (Debian/Ubuntu: `libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev
 libxi-dev libxext-dev`); the game loads the X11 libraries when it starts. Windows (MinGW) and macOS follow GLFW's
@@ -55,6 +62,7 @@ build files but have not been tried yet.
 | `src/mh_scene.c` | World matrices, lights and camera (`Scene`, `SceneEnvironment`) |
 | `src/mh_input.c` | The Input Manager (`Input/InputState.cs`) |
 | `src/mh_world.c` | Loaded scenes, the frame's order, scene changes, built-in behaviours (`Runtime/PlaySession.cs`, `FlyCameraBehaviour.cs`) |
+| `src/mh_assembly.c` | Loads `GameAssembly` and the runtime's six functions (`MENHIR_SCRIPTS_DLL` builds) |
 | `src/mh_scripts.c` | The scripts (`MENHIR_SCRIPTS` builds): the engine side of the API (`mh_api`), creating them with their saved values, their callbacks |
 | `src/mh_shadows.c` | Shadow map placement (`ShadowSetup`) |
 | `src/mh_gl.c`, `mh_renderer.c`, `mh_post.c` | OpenGL helpers, scene passes, post-processing (`GLRenderer`, `GLPostProcessor`) |

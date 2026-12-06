@@ -38,6 +38,8 @@ public static class GameBuild
         string name = SafeName(project.Name);
         string directory = Path.Combine(project.BuildDirectory, name);
         Directory.CreateDirectory(directory);
+        bool libraries = project.Settings.Build.Layout == BuildLayout.SeparateLibraries;
+        RemoveOtherLayout(directory, libraries);
 
         log($"Exporting {scenes.Count} scene(s) to {DataFileName}");
         byte[] data = GameDataExporter.Export(project.Name, scenes, project.Settings.Rendering, project.Settings.Build,
@@ -45,8 +47,12 @@ public static class GameBuild
         File.WriteAllBytes(Path.Combine(directory, DataFileName), data);
 
         log("Writing main.c");
-        string mainC = Path.Combine(directory, "main.c");
+        // With separate libraries the game's folder is what ships: main.c stays in the cache.
+        string mainC = libraries ? Path.Combine(project.CacheDirectory, "Player", "main.c") : Path.Combine(directory, "main.c");
+        Directory.CreateDirectory(Path.GetDirectoryName(mainC)!);
         File.WriteAllText(mainC, PlayerSource.Amalgamate(engineDirectory));
+        if (libraries)
+            return BuildWithLibraries(project, engineDirectory, directory, name, mainC, warnings, log);
 
         // The scripts are compiled with the player, with the scripting runtime (even without scripts: its
         // built-in components, Rigidbody, colliders and AudioSource, are scripts too).
@@ -61,6 +67,49 @@ public static class GameBuild
         new PlayerBuilder(engineDirectory, project.Settings.Build.Compiler)
             .Build(mainC, executable, Path.Combine(project.CacheDirectory, "Player"), log, scripts, GlfwDirectory(project));
         return new GameBuildResult(directory, executable, warnings);
+    }
+
+    /// <summary>The name of the game's scripts, the scripting runtime and miniaudio compiled into one library, next to the executable.</summary>
+    public static string AssemblyFileName => "GameAssembly" + ScriptCompiler.LibraryExtension;
+
+    /// <summary>
+    /// <see cref="BuildLayout.SeparateLibraries"/>: Name/Name.exe, glfw3.dll (or libglfw3.so), GameAssembly.dll (or .so),
+    /// GameData.binchunk and Assets/. The scripts are compiled into GameAssembly, which the executable loads when it starts.
+    /// </summary>
+    private static GameBuildResult BuildWithLibraries(Project project, string engineDirectory, string directory, string name,
+        string mainC, List<string> warnings, Action<string> log)
+    {
+        string cache = Path.Combine(project.CacheDirectory, "Player");
+        log("Compiling the scripts into " + AssemblyFileName);
+        ScriptCompileResult assembly = ScriptCompiler.CompileLibrary(project, engineDirectory,
+            Path.Combine(cache, "Assembly", AssemblyFileName), release: true);
+        if (!assembly.Success)
+            throw new BuildException("The scripts have errors:\n" + string.Join("\n", assembly.Diagnostics.Where(d => d.IsError))
+                                     + (assembly.Diagnostics.Any(d => d.IsError) ? "" : assembly.Output));
+        File.Copy(assembly.LibraryPath!, Path.Combine(directory, AssemblyFileName), overwrite: true);
+        CopyAudio(project, directory, log);
+
+        string executable = Path.Combine(directory, PlayerBuilder.ExecutableName(name));
+        new PlayerBuilder(engineDirectory, project.Settings.Build.Compiler)
+            .BuildWithLibraries(mainC, executable, cache, log, GlfwDirectory(project));
+        return new GameBuildResult(directory, executable, warnings);
+    }
+
+    /// <summary>
+    /// Leaves out of the build's folder what the other layout wrote there, so a game never mixes the two: the libraries
+    /// when the game is one file, main.c when it is not.
+    /// </summary>
+    private static void RemoveOtherLayout(string directory, bool libraries)
+    {
+        string[] stale = libraries
+            ? ["main.c"]
+            : [AssemblyFileName, "glfw3.dll", "libglfw3.so", "libglfw3.dylib"];
+        foreach (string file in stale)
+        {
+            string path = Path.Combine(directory, file);
+            if (File.Exists(path))
+                File.Delete(path);
+        }
     }
 
     /// <summary>The audio files ScriptCompiler's runtime plays (mh_asset_path), copied into the build's Assets/.</summary>

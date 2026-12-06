@@ -52,6 +52,24 @@ public sealed class Project
 
     private string EditorStateFile => Path.Combine(CacheDirectory, ProjectEditorState.FileName);
 
+    /// <summary>When the project at <paramref name="rootPath"/> was last worked on (its settings, editor state or assets), or null.</summary>
+    public static DateTime? LastModified(string rootPath)
+    {
+        DateTime? newest = null;
+        foreach (string path in new[]
+                 {
+                     Path.Combine(rootPath, ProjectSettingsFolder, ProjectSettings.FileName),
+                     Path.Combine(rootPath, CacheFolder, ProjectEditorState.FileName),
+                     Path.Combine(rootPath, AssetPaths.Root),
+                 })
+        {
+            DateTime time = File.Exists(path) || Directory.Exists(path) ? File.GetLastWriteTime(path) : DateTime.MinValue;
+            if (time != DateTime.MinValue && (newest == null || time > newest))
+                newest = time;
+        }
+        return newest;
+    }
+
     public static bool IsProjectFolder(string path) => Directory.Exists(Path.Combine(path, AssetPaths.Root));
 
     /// <summary>Reads a project's settings without opening it (nothing is created), or null if there are none.</summary>

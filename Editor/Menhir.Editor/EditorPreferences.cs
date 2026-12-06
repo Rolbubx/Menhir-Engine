@@ -30,6 +30,9 @@ public sealed class EditorPreferences
     /// <summary>Console panel toggles (levels shown, collapse).</summary>
     public LogFilter ConsoleFilter { get; set; } = new();
 
+    /// <summary>Installation folders the user added by hand (Hub > Installs > Locate).</summary>
+    public List<string> InstallLocations { get; set; } = new();
+
     /// <summary>Root folders of recently opened projects, most recent first.</summary>
     public List<string> RecentProjects { get; set; } = new();
 

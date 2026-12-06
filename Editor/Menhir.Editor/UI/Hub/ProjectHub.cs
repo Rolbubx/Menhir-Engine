@@ -4,6 +4,7 @@ using Menhir.Editor.Assets;
 using Menhir.Editor.Logging;
 using Menhir.Editor.Projects;
 using Menhir.Editor.UI.Dialogs;
+using Menhir.Editor.Updates;
 
 namespace Menhir.Editor.UI.Hub;
 
@@ -16,8 +17,17 @@ public sealed class ProjectHub
     public enum Page
     {
         Projects,
+        Installs,
         NewProject,
     }
+
+    private enum SortBy
+    {
+        Modified,
+        Name,
+    }
+
+    private sealed record ProjectEntry(string Path, string Name, string Type, bool Exists, bool IsSample, bool IsRemote, DateTime? Modified);
 
     private const string ModalId = "Menhir Hub";
     private const float LabelWidth = 150f;
@@ -25,6 +35,7 @@ public sealed class ProjectHub
     private readonly EditorPreferences _preferences;
     private readonly Action<Project> _openProject;
     private readonly string? _samplePath;
+    private readonly Func<Release?> _availableUpdate;
     private readonly FolderPickerPopup _folderPicker = new();
 
     private Page _page = Page.Projects;
@@ -33,8 +44,16 @@ public sealed class ProjectHub
     private string? _error;
 
     // Projects page
-    private string _openDirectory = "";
-    private string _openRemote = "";
+    private string _search = "";
+    private SortBy _sortBy = SortBy.Modified;
+    private bool _sortDescending = true;
+    private List<ProjectEntry> _entries = [];
+    private double _entriesBuiltAt = double.NegativeInfinity;
+    private bool _entriesDirty = true;
+
+    // Installs page
+    private List<MenhirInstallation> _installs = [];
+    private bool _installsDirty = true;
 
     // New Project page
     private int _templateIndex;
@@ -44,19 +63,19 @@ public sealed class ProjectHub
     private OwnerLeavePolicy _ownerLeavePolicy = OwnerLeavePolicy.TerminateAndSave;
     private AssetDelivery _assetDelivery = AssetDelivery.EncryptedCopy;
 
-    public ProjectHub(EditorPreferences preferences, Action<Project> openProject, string? samplePath)
+    public ProjectHub(EditorPreferences preferences, Action<Project> openProject, string? samplePath, Func<Release?>? availableUpdate = null)
     {
         _preferences = preferences;
         _openProject = openProject;
         _samplePath = samplePath;
+        _availableUpdate = availableUpdate ?? (() => null);
         _newDirectory = DefaultProjectsDirectory();
     }
 
     /// <summary>Opens the hub as a popup on <paramref name="page"/> (when a project is already open).</summary>
     public void Show(Page page)
     {
-        _page = page;
-        _error = null;
+        SetPage(page);
         _openModalRequested = true;
     }
 
@@ -112,15 +131,23 @@ public sealed class ProjectHub
         DrawSidebar();
         ImGui.SameLine(0, 0);
 
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(28, 22));
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(32, 24));
         bool visible = ImGui.BeginChild("##page", Vector2.Zero, ImGuiChildFlags.AlwaysUseWindowPadding);
         ImGui.PopStyleVar();
         if (visible)
         {
-            if (_page == Page.Projects)
-                DrawProjectsPage();
-            else
-                DrawNewProjectPage();
+            switch (_page)
+            {
+                case Page.Projects:
+                    DrawProjectsPage();
+                    break;
+                case Page.Installs:
+                    DrawInstallsPage();
+                    break;
+                default:
+                    DrawNewProjectPage();
+                    break;
+            }
             // In this child, so it shares the ID stack of the Browse buttons that open it.
             _folderPicker.Draw();
         }
@@ -131,26 +158,40 @@ public sealed class ProjectHub
     {
         ImGui.PushStyleColor(ImGuiCol.ChildBg, EditorTheme.TabBar);
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(14, 20));
-        bool visible = ImGui.BeginChild("##sidebar", new Vector2(220, 0), ImGuiChildFlags.AlwaysUseWindowPadding);
+        bool visible = ImGui.BeginChild("##sidebar", new Vector2(240, 0), ImGuiChildFlags.AlwaysUseWindowPadding, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
         ImGui.PopStyleVar();
         ImGui.PopStyleColor();
         if (visible)
         {
+            // Logo and name.
+            Vector2 logo = ImGui.GetCursorScreenPos();
+            Tile(ImGui.GetWindowDrawList(), logo, 30, "M", EditorTheme.Accent);
+            ImGui.SetCursorScreenPos(logo + new Vector2(40, 0));
             ImGui.PushFont(EditorFonts.Bold);
             ImGui.TextUnformatted("Menhir");
             ImGui.PopFont();
-            ImGui.SameLine();
+            ImGui.SetCursorScreenPos(logo + new Vector2(40, ImGui.GetTextLineHeight() + 1));
             ImGui.TextDisabled("Hub");
-            ImGui.Spacing();
-            ImGui.Spacing();
+            ImGui.SetCursorScreenPos(logo + new Vector2(0, 52));
 
             ImGui.PushStyleVar(ImGuiStyleVar.SelectableTextAlign, new Vector2(0, 0.5f));
-            Vector2 size = new(0, ImGui.GetFrameHeight() + 6);
-            if (ImGui.Selectable($"  {Icons.Project}   Projects", _page == Page.Projects, ImGuiSelectableFlags.None, size))
+            Vector2 size = new(0, ImGui.GetFrameHeight() + 10);
+            if (ImGui.Selectable($"  {Icons.Project}   Projects", _page is Page.Projects or Page.NewProject, ImGuiSelectableFlags.None, size))
                 SetPage(Page.Projects);
-            if (ImGui.Selectable($"  {Icons.Plus}   New Project", _page == Page.NewProject, ImGuiSelectableFlags.None, size))
-                SetPage(Page.NewProject);
+            if (ImGui.Selectable($"  {Icons.Layers}   Installs", _page == Page.Installs, ImGuiSelectableFlags.None, size))
+                SetPage(Page.Installs);
             ImGui.PopStyleVar();
+
+            // Version and update, at the bottom.
+            Release? update = _availableUpdate();
+            float footer = ImGui.GetTextLineHeightWithSpacing() * (update != null ? 3 : 1);
+            ImGui.SetCursorPosY(ImGui.GetWindowHeight() - footer - ImGui.GetStyle().WindowPadding.Y);
+            if (update != null)
+            {
+                ImGui.TextColored(EditorTheme.AccentBright, $"{Icons.Info}  Menhir {update.Version} is out");
+                ImGui.TextDisabled("See the Installs page");
+            }
+            ImGui.TextDisabled($"Menhir {UpdateChecker.CurrentVersion}");
         }
         ImGui.EndChild();
     }
@@ -159,16 +200,20 @@ public sealed class ProjectHub
     {
         _page = page;
         _error = null;
+        _entriesDirty = true;
+        _installsDirty = true;
     }
 
-    private static void PageTitle(string title, string subtitle)
+    /// <summary>A big title, with a smaller dimmed line below it.</summary>
+    private static void PageTitle(string title, string? subtitle = null)
     {
         ImGui.PushFont(EditorFonts.Bold);
+        ImGui.SetWindowFontScale(1.5f);
         ImGui.TextUnformatted(title);
+        ImGui.SetWindowFontScale(1f);
         ImGui.PopFont();
-        ImGui.TextDisabled(subtitle);
-        ImGui.Spacing();
-        ImGui.Spacing();
+        if (subtitle != null)
+            ImGui.TextDisabled(subtitle);
     }
 
     private static void SectionTitle(string title)
@@ -179,110 +224,252 @@ public sealed class ProjectHub
         ImGui.PopFont();
     }
 
+    /// <summary>A rounded square with a letter in it, in <paramref name="color"/> (a project's or an install's icon).</summary>
+    private static void Tile(ImDrawListPtr drawList, Vector2 min, float size, string letter, Vector4 color)
+    {
+        drawList.AddRectFilled(min, min + new Vector2(size), ImGui.GetColorU32(color), 6f);
+        ImGui.PushFont(EditorFonts.Bold);
+        Vector2 text = ImGui.CalcTextSize(letter);
+        drawList.AddText(min + (new Vector2(size) - text) / 2, 0xFFFFFFFF, letter);
+        ImGui.PopFont();
+    }
+
+    private static readonly Vector4[] TilePalette =
+    [
+        new(0.17f, 0.36f, 0.53f, 1f), new(0.55f, 0.32f, 0.18f, 1f), new(0.25f, 0.46f, 0.30f, 1f),
+        new(0.45f, 0.27f, 0.50f, 1f), new(0.52f, 0.22f, 0.27f, 1f), new(0.20f, 0.45f, 0.48f, 1f),
+    ];
+
+    private static Vector4 TileColor(string name)
+    {
+        int hash = 17;
+        foreach (char c in name)
+            hash = hash * 31 + c;
+        return TilePalette[(hash & 0x7FFFFFFF) % TilePalette.Length];
+    }
+
+    private static string Initial(string name) => name.Trim().Length > 0 ? name.Trim()[..1].ToUpperInvariant() : "?";
+
     // ---- Projects ----------------------------------------------------------------------------
 
     private void DrawProjectsPage()
     {
-        PageTitle("Projects", "Open a recent project, or one from a folder or a remote.");
+        // Title on the left; search, Open and New project on the right.
+        ImGuiStylePtr style = ImGui.GetStyle();
+        float openWidth = ButtonWidth("Open"), newWidth = ButtonWidth("New project");
+        float search = 240f;
+        float right = ImGui.GetContentRegionAvail().X;
+        Vector2 titlePos = ImGui.GetCursorPos();
+        PageTitle("Projects");
+        float afterTitle = ImGui.GetCursorPosY();
 
-        SectionTitle("Recent");
-        DrawRecentProjects();
+        ImGui.SetCursorPos(new Vector2(titlePos.X + right - search - openWidth - newWidth - style.ItemSpacing.X * 2, titlePos.Y + 2));
+        ImGui.SetNextItemWidth(search);
+        ImGui.InputTextWithHint("##search", $"{Icons.Search}  Search", ref _search, 128);
+        ImGui.SameLine();
+        if (ImGui.Button("Open", new Vector2(openWidth, 0)))
+            _folderPicker.Open(DefaultProjectsDirectory(), OpenFromFolder);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Open a project from its folder (the one that contains Assets/)");
+        ImGui.SameLine();
+        if (EditorTheme.PrimaryButton("New project", new Vector2(newWidth, 0)))
+            SetPage(Page.NewProject);
 
-        SectionTitle("Open");
-        if (BeginForm("##openForm"))
-        {
-            FormRow("Project's dir");
-            bool valid = Project.IsProjectFolder(_openDirectory.Trim());
-            if (PathField("##openDir", ref _openDirectory, "Folder that contains Assets/", p => _openDirectory = p, "Open", valid))
-                TryOpen(_openDirectory.Trim());
-            if (_openDirectory.Trim().Length > 0 && !valid)
-                ImGui.TextColored(EditorTheme.Warning, "This folder is not a Menhir project (no Assets folder).");
-
-            FormRow("or Project's remote");
-            ImGui.SetNextItemWidth(-ButtonWidth("Open") - ImGui.GetStyle().ItemSpacing.X);
-            ImGui.InputTextWithHint("##openRemote", "http://", ref _openRemote, 512);
-            ImGui.SameLine();
-            ImGui.BeginDisabled();
-            ImGui.Button("Open##remote", new Vector2(ButtonWidth("Open"), 0));
-            ImGui.EndDisabled();
-            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                ImGui.SetTooltip("Opening a project from a remote is not available yet.");
-            ImGui.TextDisabled($"{Icons.Info}  Remote projects are not available yet.");
-            EndForm();
-        }
+        ImGui.SetCursorPosY(afterTitle + 14);
         ErrorLine();
-    }
+        RefreshEntries();
 
-    private void DrawRecentProjects()
-    {
-        List<string> paths = _preferences.RecentProjects.ToList();
-        if (_samplePath != null && !paths.Any(p => SamePath(p, _samplePath)))
-            paths.Add(_samplePath);
-        if (paths.Count == 0)
+        List<ProjectEntry> shown = FilterAndSort();
+        if (_entries.Count == 0)
         {
-            ImGui.TextDisabled("No recent projects. Create one, or open a project folder below.");
+            DrawEmptyProjects();
             return;
         }
-
-        float rowHeight = ImGui.GetTextLineHeight() * 2 + 14;
-        float maxHeight = MathF.Max(rowHeight * 2, ImGui.GetContentRegionAvail().Y - 230);
-        float height = MathF.Min(rowHeight * paths.Count + 4, maxHeight);
-        if (!ImGui.BeginChild("##recent", new Vector2(0, height)))
+        DrawProjectHeader();
+        ImGui.Separator();
+        if (!ImGui.BeginChild("##projectList", Vector2.Zero))
         {
             ImGui.EndChild();
             return;
         }
-
-        ImDrawListPtr drawList = ImGui.GetWindowDrawList();
+        if (shown.Count == 0)
+            ImGui.TextDisabled("No project matches your search.");
         string? remove = null;
-        foreach (string path in paths)
-        {
-            bool exists = Project.IsProjectFolder(path);
-            ProjectSettings? settings = exists ? Project.ReadSettings(path) : null;
-            string name = settings is { Name.Length: > 0 } ? settings.Name : Path.GetFileName(path);
-            bool isSample = _samplePath != null && SamePath(path, _samplePath);
-
-            ImGui.PushID(path);
-            Vector2 min = ImGui.GetCursorScreenPos();
-            ImGui.BeginDisabled(!exists);
-            if (ImGui.Selectable("##project", false, ImGuiSelectableFlags.None, new Vector2(0, rowHeight - 4)))
-                TryOpen(path);
-            ImGui.EndDisabled();
-            if (ImGui.IsItemHovered())
-                ImGui.SetTooltip(exists ? "Open" : "This folder is missing or no longer a project.");
-            if (!isSample && ImGui.BeginPopupContextItem())
-            {
-                if (ImGui.MenuItem($"{Icons.Close}  Remove from List"))
-                    remove = path;
-                ImGui.EndPopup();
-            }
-
-            // Icon, name and type on the first line, path below.
-            float x = min.X + 10;
-            float y = min.Y + 5;
-            uint dim = ImGui.GetColorU32(ImGuiCol.TextDisabled);
-            drawList.AddText(new Vector2(x, y), ImGui.GetColorU32(exists ? AssetIcons.Color(AssetImporters.Folder) : EditorTheme.TextDim), Icons.Folder);
-            x += ImGui.CalcTextSize(Icons.Folder).X + 10;
-            ImGui.PushFont(EditorFonts.Bold);
-            drawList.AddText(new Vector2(x, y), ImGui.GetColorU32(exists ? ImGuiCol.Text : ImGuiCol.TextDisabled), name);
-            float nameWidth = ImGui.CalcTextSize(name).X;
-            ImGui.PopFont();
-            string tag = !exists ? "Missing" : isSample ? "Sample" : settings?.Remote != null ? "Remote" : "";
-            if (tag.Length > 0)
-                drawList.AddText(new Vector2(x + nameWidth + 10, y), ImGui.GetColorU32(exists ? EditorTheme.AccentBright : EditorTheme.Warning), tag);
-            string type = ProjectTemplates.Find(settings?.Type ?? "")?.DisplayName ?? settings?.Type ?? "";
-            float typeWidth = ImGui.CalcTextSize(type).X;
-            drawList.AddText(new Vector2(min.X + ImGui.GetContentRegionAvail().X - typeWidth - 10, y), dim, type);
-            drawList.AddText(new Vector2(x, y + ImGui.GetTextLineHeight() + 2), dim, path);
-            ImGui.PopID();
-        }
+        foreach (ProjectEntry entry in shown)
+            DrawProjectRow(entry, ref remove);
         ImGui.EndChild();
 
         if (remove != null)
         {
             _preferences.RecentProjects.RemoveAll(p => SamePath(p, remove));
             _preferences.Save(EditorPaths.PreferencesFile);
+            _entriesDirty = true;
         }
+    }
+
+    private void DrawEmptyProjects()
+    {
+        ImGui.Dummy(new Vector2(0, 60));
+        float width = ImGui.GetContentRegionAvail().X;
+        void Centered(string text, bool dim)
+        {
+            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + (width - ImGui.CalcTextSize(text).X) / 2);
+            if (dim)
+                ImGui.TextDisabled(text);
+            else
+                ImGui.TextUnformatted(text);
+        }
+        Centered("No projects yet", false);
+        Centered("Create your first one, or open a folder that contains Assets/.", true);
+        ImGui.Spacing();
+        ImGui.Spacing();
+        float both = ButtonWidth("New project") + ButtonWidth("Open") + ImGui.GetStyle().ItemSpacing.X;
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + (width - both) / 2);
+        if (EditorTheme.PrimaryButton("New project", new Vector2(ButtonWidth("New project"), ImGui.GetFrameHeight() + 6)))
+            SetPage(Page.NewProject);
+        ImGui.SameLine();
+        if (ImGui.Button("Open", new Vector2(ButtonWidth("Open"), ImGui.GetFrameHeight() + 6)))
+            _folderPicker.Open(DefaultProjectsDirectory(), OpenFromFolder);
+    }
+
+    /// <summary>Where the Type and Modified columns start, from the list's left edge.</summary>
+    private static (float Type, float Modified) Columns(float width) => (width * 0.50f, width * 0.72f);
+
+    private void DrawProjectHeader()
+    {
+        (float type, float modified) = Columns(ImGui.GetContentRegionAvail().X);
+        float start = ImGui.GetCursorPosX();
+        void Header(string label, float x, SortBy? sort)
+        {
+            ImGui.SetCursorPosX(start + x + 8);
+            string arrow = sort == _sortBy ? (_sortDescending ? "  ↓" : "  ↑") : "";
+            ImGui.PushStyleColor(ImGuiCol.Text, EditorTheme.TextDim);
+            ImGui.TextUnformatted(label + arrow);
+            ImGui.PopStyleColor();
+            if (sort is { } by && ImGui.IsItemClicked())
+            {
+                if (_sortBy == by)
+                    _sortDescending = !_sortDescending;
+                else
+                {
+                    _sortBy = by;
+                    _sortDescending = by == SortBy.Modified;
+                }
+            }
+            if (sort != null && ImGui.IsItemHovered())
+                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+            ImGui.SameLine();
+        }
+        Header("NAME", 0, SortBy.Name);
+        Header("TYPE", type, null);
+        Header("MODIFIED", modified, SortBy.Modified);
+        ImGui.NewLine();
+    }
+
+    private void DrawProjectRow(ProjectEntry entry, ref string? remove)
+    {
+        const float rowHeight = 62f;
+        ImGui.PushID(entry.Path);
+        Vector2 min = ImGui.GetCursorScreenPos();
+        float width = ImGui.GetContentRegionAvail().X;
+        (float typeX, float modifiedX) = Columns(width);
+
+        ImGui.BeginDisabled(!entry.Exists);
+        bool clicked = ImGui.Selectable("##row", false, ImGuiSelectableFlags.AllowOverlap, new Vector2(0, rowHeight - 4));
+        ImGui.EndDisabled();
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled) && !entry.Exists)
+            ImGui.SetTooltip("This folder is missing or no longer a project.");
+
+        ImDrawListPtr drawList = ImGui.GetWindowDrawList();
+        uint dim = ImGui.GetColorU32(EditorTheme.TextDim);
+        uint text = ImGui.GetColorU32(entry.Exists ? EditorTheme.Text : EditorTheme.TextDim);
+        float y = min.Y + 6;
+
+        Tile(drawList, new Vector2(min.X + 8, min.Y + 6), 42, Initial(entry.Name), entry.Exists ? TileColor(entry.Name) : EditorTheme.Button);
+        float nameX = min.X + 8 + 42 + 14;
+        drawList.PushClipRect(new Vector2(nameX, min.Y), new Vector2(min.X + typeX - 8, min.Y + rowHeight), true);
+        ImGui.PushFont(EditorFonts.Bold);
+        drawList.AddText(new Vector2(nameX, y), text, entry.Name);
+        float nameWidth = ImGui.CalcTextSize(entry.Name).X;
+        ImGui.PopFont();
+        string tag = !entry.Exists ? "Missing" : entry.IsSample ? "Sample" : entry.IsRemote ? "Remote" : "";
+        if (tag.Length > 0)
+            drawList.AddText(new Vector2(nameX + nameWidth + 10, y), ImGui.GetColorU32(entry.Exists ? EditorTheme.AccentBright : EditorTheme.Warning), tag);
+        drawList.AddText(new Vector2(nameX, y + ImGui.GetTextLineHeight() + 3), dim, entry.Path);
+        drawList.PopClipRect();
+
+        float centerY = min.Y + (rowHeight - 4 - ImGui.GetTextLineHeight()) / 2;
+        drawList.AddText(new Vector2(min.X + typeX + 8, centerY), dim, entry.Type);
+        string modified = entry.Modified is { } m ? RelativeTime.Format(m, DateTime.Now) : "—";
+        drawList.AddText(new Vector2(min.X + modifiedX + 8, centerY), dim, modified);
+
+        // The menu button, over the row's right end.
+        ImGui.SetCursorScreenPos(new Vector2(min.X + width - 36, min.Y + (rowHeight - 4 - ImGui.GetFrameHeight()) / 2));
+        if (ImGui.Button(Icons.More, new Vector2(30, 0)))
+            ImGui.OpenPopup("##rowMenu");
+        bool open = false;
+        if (ImGui.BeginPopup("##rowMenu"))
+        {
+            if (ImGui.MenuItem($"{Icons.Play}  Open", null, false, entry.Exists))
+                open = true;
+            if (ImGui.MenuItem($"{Icons.FolderOpen}  Show in File Explorer", null, false, entry.Exists))
+                ShowInExplorer(entry.Path);
+            if (ImGui.MenuItem($"{Icons.Copy}  Copy Path"))
+                ImGui.SetClipboardText(entry.Path);
+            ImGui.Separator();
+            if (ImGui.MenuItem($"{Icons.Close}  Remove from List", null, false, !entry.IsSample))
+                remove = entry.Path;
+            ImGui.EndPopup();
+        }
+        ImGui.SetCursorScreenPos(new Vector2(min.X, min.Y + rowHeight));
+        ImGui.PopID();
+
+        if ((clicked || open) && entry.Exists)
+            TryOpen(entry.Path);
+    }
+
+    private void RefreshEntries()
+    {
+        double now = ImGui.GetTime();
+        if (!_entriesDirty && now - _entriesBuiltAt < 3)
+            return;
+        _entriesDirty = false;
+        _entriesBuiltAt = now;
+
+        List<string> paths = _preferences.RecentProjects.ToList();
+        if (_samplePath != null && !paths.Any(p => SamePath(p, _samplePath)))
+            paths.Add(_samplePath);
+        _entries = paths.Select(path =>
+        {
+            bool exists = Project.IsProjectFolder(path);
+            ProjectSettings? settings = exists ? Project.ReadSettings(path) : null;
+            string name = settings is { Name.Length: > 0 } ? settings.Name : Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
+            string type = ProjectTemplates.Find(settings?.Type ?? "")?.DisplayName ?? settings?.Type ?? "";
+            return new ProjectEntry(path, name, type, exists, _samplePath != null && SamePath(path, _samplePath),
+                settings?.Remote != null, exists ? Project.LastModified(path) : null);
+        }).ToList();
+    }
+
+    private List<ProjectEntry> FilterAndSort()
+    {
+        string search = _search.Trim();
+        IEnumerable<ProjectEntry> shown = _entries.Where(e => search.Length == 0 ||
+            e.Name.Contains(search, StringComparison.OrdinalIgnoreCase) || e.Path.Contains(search, StringComparison.OrdinalIgnoreCase));
+        IOrderedEnumerable<ProjectEntry> sorted = _sortBy == SortBy.Name
+            ? (_sortDescending ? shown.OrderByDescending(e => e.Name, StringComparer.OrdinalIgnoreCase) : shown.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase))
+            : (_sortDescending ? shown.OrderByDescending(e => e.Modified ?? DateTime.MinValue) : shown.OrderBy(e => e.Modified ?? DateTime.MinValue));
+        return sorted.ToList();
+    }
+
+    /// <summary>Open from the folder picker: it has to be a project folder.</summary>
+    private void OpenFromFolder(string folder)
+    {
+        if (!Project.IsProjectFolder(folder.Trim()))
+        {
+            _error = $"'{folder}' is not a Menhir project (no Assets folder).";
+            return;
+        }
+        TryOpen(folder.Trim());
     }
 
     private void TryOpen(string path)
@@ -301,65 +488,273 @@ public sealed class ProjectHub
         }
     }
 
+    private static void ShowInExplorer(string folder) => Shell(folder);
+
+    private static void OpenUrl(string url) => Shell(url);
+
+    private static void Shell(string target)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException)
+        {
+            Log.Warning($"Could not open {target}: {e.Message}");
+        }
+    }
+
+    // ---- Installs ----------------------------------------------------------------------------
+
+    private void DrawInstallsPage()
+    {
+        float locate = ButtonWidth("Locate");
+        float right = ImGui.GetContentRegionAvail().X;
+        Vector2 titlePos = ImGui.GetCursorPos();
+        PageTitle("Installs", "The Menhir editors on this computer.");
+        float afterTitle = ImGui.GetCursorPosY();
+        ImGui.SetCursorPos(new Vector2(titlePos.X + right - locate, titlePos.Y + 2));
+        if (ImGui.Button("Locate", new Vector2(locate, 0)))
+            _folderPicker.Open(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), LocateInstall);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Add an installation from its folder (the one that contains Editor/)");
+        ImGui.SetCursorPosY(afterTitle + 14);
+        ErrorLine();
+
+        if (_installsDirty)
+        {
+            _installsDirty = false;
+            _installs = InstallationFinder.Find(_preferences.InstallLocations);
+        }
+
+        DrawUpdateBanner();
+
+        // The editor running now, when it is not an installation (it was built from the sources).
+        if (_installs.All(i => !i.IsCurrent))
+            DrawInstallRow(Path.GetFullPath(AppContext.BaseDirectory), UpdateChecker.CurrentVersion, null, isCurrent: true, sources: true, null);
+
+        foreach (MenhirInstallation install in _installs)
+            DrawInstallRow(install.Folder, install.Version, install.Compiler, install.IsCurrent, sources: false, install);
+        if (_installs.Count == 0)
+        {
+            ImGui.Spacing();
+            ImGui.TextDisabled("No installation found in the usual folders. Use Locate to add one, or install Menhir from");
+            ImGui.TextDisabled($"github.com/{UpdateChecker.Repository}/releases");
+            ImGui.Spacing();
+            if (ImGui.Button("Open the releases page"))
+                OpenUrl($"https://github.com/{UpdateChecker.Repository}/releases/latest");
+        }
+    }
+
+    private void DrawUpdateBanner()
+    {
+        if (_availableUpdate() is not { } release)
+            return;
+        ImGui.PushStyleColor(ImGuiCol.ChildBg, EditorTheme.Accent);
+        ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, 6f);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(14, 10));
+        if (ImGui.BeginChild("##update", new Vector2(0, ImGui.GetTextLineHeight() * 2 + 26), ImGuiChildFlags.AlwaysUseWindowPadding))
+        {
+            float buttonX = ImGui.GetContentRegionAvail().X - ButtonWidth("Release notes");
+            ImGui.PushFont(EditorFonts.Bold);
+            ImGui.TextUnformatted($"Menhir {release.Version} is available");
+            ImGui.PopFont();
+            ImGui.TextUnformatted($"You have {UpdateChecker.CurrentVersion}. Open a project, then File → Update Editor.");
+            ImGui.SetCursorPos(new Vector2(ImGui.GetCursorPosX() + buttonX, ImGui.GetWindowHeight() / 2 - ImGui.GetFrameHeight() / 2));
+            if (ImGui.Button("Release notes", new Vector2(ButtonWidth("Release notes"), 0)))
+                OpenUrl($"https://github.com/{UpdateChecker.Repository}/releases/tag/{release.Tag}");
+        }
+        ImGui.EndChild();
+        ImGui.PopStyleVar(2);
+        ImGui.PopStyleColor();
+        ImGui.Spacing();
+    }
+
+    private void DrawInstallRow(string folder, Version? version, string? compiler, bool isCurrent, bool sources, MenhirInstallation? install)
+    {
+        const float rowHeight = 76f;
+        ImGui.PushID(folder);
+        Vector2 min = ImGui.GetCursorScreenPos();
+        float width = ImGui.GetContentRegionAvail().X;
+        ImDrawListPtr drawList = ImGui.GetWindowDrawList();
+        drawList.AddRectFilled(min, min + new Vector2(width, rowHeight - 6), ImGui.GetColorU32(EditorTheme.Field), 6f);
+
+        Tile(drawList, new Vector2(min.X + 12, min.Y + 12), 42, "M", isCurrent ? EditorTheme.Accent : EditorTheme.Button);
+        float x = min.X + 12 + 42 + 14;
+        float y = min.Y + 9;
+        string title = sources ? "Built from the sources" : $"Menhir {(version?.ToString() ?? "?")}";
+        ImGui.PushFont(EditorFonts.Bold);
+        drawList.AddText(new Vector2(x, y), ImGui.GetColorU32(EditorTheme.Text), title);
+        float titleWidth = ImGui.CalcTextSize(title).X;
+        ImGui.PopFont();
+        if (isCurrent)
+            drawList.AddText(new Vector2(x + titleWidth + 10, y), ImGui.GetColorU32(EditorTheme.AccentBright), sources ? $"Menhir {version} · running" : "Running");
+        uint dim = ImGui.GetColorU32(EditorTheme.TextDim);
+        drawList.PushClipRect(new Vector2(x, min.Y), new Vector2(min.X + width - 150, min.Y + rowHeight), true);
+        float line = ImGui.GetTextLineHeight() + 3;
+        drawList.AddText(new Vector2(x, y + line), dim, folder);
+        string compilerText = compiler != null ? $"C compiler: {compiler}" : "C compiler: found on the PATH";
+        drawList.AddText(new Vector2(x, y + line * 2), dim, compilerText);
+        drawList.PopClipRect();
+
+        float buttonsY = min.Y + (rowHeight - 6 - ImGui.GetFrameHeight()) / 2;
+        float more = min.X + width - 42;
+        if (install != null && !isCurrent)
+        {
+            ImGui.SetCursorScreenPos(new Vector2(more - ButtonWidth("Launch") - 6, buttonsY));
+            if (ImGui.Button("Launch", new Vector2(ButtonWidth("Launch"), 0)))
+                Launch(install);
+        }
+        ImGui.SetCursorScreenPos(new Vector2(more, buttonsY));
+        if (ImGui.Button(Icons.More, new Vector2(30, 0)))
+            ImGui.OpenPopup("##installMenu");
+        if (ImGui.BeginPopup("##installMenu"))
+        {
+            if (ImGui.MenuItem($"{Icons.FolderOpen}  Show in File Explorer"))
+                ShowInExplorer(folder);
+            bool located = install != null && _preferences.InstallLocations.Any(p => SamePath(p, folder));
+            if (ImGui.MenuItem($"{Icons.Close}  Remove from List", null, false, located))
+            {
+                _preferences.InstallLocations.RemoveAll(p => SamePath(p, folder));
+                _preferences.Save(EditorPaths.PreferencesFile);
+                _installsDirty = true;
+            }
+            ImGui.EndPopup();
+        }
+        ImGui.SetCursorScreenPos(new Vector2(min.X, min.Y + rowHeight));
+        ImGui.PopID();
+    }
+
+    private void LocateInstall(string folder)
+    {
+        if (InstallationFinder.Inspect(folder.Trim()) == null)
+        {
+            _error = $"No Menhir editor in '{folder}' (expected Editor/MenhirEditor inside it).";
+            return;
+        }
+        _error = null;
+        if (!_preferences.InstallLocations.Any(p => SamePath(p, folder)))
+        {
+            _preferences.InstallLocations.Add(folder.Trim());
+            _preferences.Save(EditorPaths.PreferencesFile);
+        }
+        _installsDirty = true;
+    }
+
+    private void Launch(MenhirInstallation install)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(install.Executable) { WorkingDirectory = install.EditorFolder })?.Dispose();
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException)
+        {
+            _error = $"Could not start {install.Executable}: {e.Message}";
+        }
+    }
+
     // ---- New Project -------------------------------------------------------------------------
 
     private void DrawNewProjectPage()
     {
-        PageTitle("New Project", "Pick a type, a name and where to create it.");
+        if (ImGui.SmallButton("←  Projects"))
+            SetPage(Page.Projects);
+        ImGui.Spacing();
+        PageTitle("New project", "Pick a template, a name and where to create it.");
+        ImGui.Spacing();
+        ImGui.Spacing();
 
         string name = _newName.Trim();
         string remote = _newRemote.Trim();
         string? remoteError = null;
         bool remoteValid = remote.Length == 0 || ProjectRemoteSettings.IsValidUrl(remote, out remoteError);
 
-        if (BeginForm("##newForm"))
+        float footer = ImGui.GetFrameHeight() + 6 + ImGui.GetStyle().ItemSpacing.Y * 2 + (_error != null ? ImGui.GetTextLineHeightWithSpacing() : 0);
+        if (ImGui.BeginChild("##newBody", new Vector2(0, -footer)))
         {
-            FormRow("Project type");
-            IReadOnlyList<ProjectTemplate> templates = ProjectTemplates.All;
-            ImGui.SetNextItemWidth(-float.Epsilon);
-            if (ImGui.BeginCombo("##type", templates[_templateIndex].DisplayName))
+            // Templates on the left, the settings on the right.
+            ImGui.PushStyleColor(ImGuiCol.ChildBg, EditorTheme.TabBar);
+            bool templates = ImGui.BeginChild("##templates", new Vector2(300, 0), ImGuiChildFlags.AlwaysUseWindowPadding);
+            ImGui.PopStyleColor();
+            if (templates)
+                DrawTemplateList();
+            ImGui.EndChild();
+
+            ImGui.SameLine();
+            ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(18, 4));
+            bool settings = ImGui.BeginChild("##newSettings", Vector2.Zero, ImGuiChildFlags.AlwaysUseWindowPadding);
+            ImGui.PopStyleVar();
+            if (settings)
             {
-                for (int i = 0; i < templates.Count; i++)
+                SectionTitle("Settings");
+                if (BeginForm("##newForm"))
                 {
-                    if (ImGui.Selectable(templates[i].DisplayName, i == _templateIndex))
-                        _templateIndex = i;
+                    FormRow("Project name");
+                    ImGui.SetNextItemWidth(-float.Epsilon);
+                    ImGui.InputText("##name", ref _newName, 128);
+
+                    FormRow("Location");
+                    PathField("##dir", ref _newDirectory, "Folder to create the project in", p => _newDirectory = p, null, false);
+                    ImGui.TextDisabled(name.Length > 0 ? $"Creates {Path.Combine(_newDirectory.Trim(), name)}" : "Enter a name.");
+
+                    FormRow("Remote");
+                    ImGui.SetNextItemWidth(-float.Epsilon);
+                    ImGui.InputTextWithHint("##remote", "http://   (optional)", ref _newRemote, 512);
+                    if (remoteError != null)
+                        ImGui.TextColored(EditorTheme.Error, remoteError);
+                    else
+                        ImGui.TextDisabled("Optional. Lets collaborators with your token work on the project with you.");
+                    EndForm();
                 }
-                ImGui.EndCombo();
+                if (remote.Length > 0)
+                    DrawRemoteOptions();
             }
-            ImGui.TextDisabled(templates[_templateIndex].Description);
-
-            FormRow("Project name");
-            ImGui.SetNextItemWidth(-float.Epsilon);
-            ImGui.InputText("##name", ref _newName, 128);
-
-            FormRow("Project dir");
-            PathField("##dir", ref _newDirectory, "Folder to create the project in", p => _newDirectory = p, null, false);
-            ImGui.TextDisabled(name.Length > 0 ? $"Creates {Path.Combine(_newDirectory.Trim(), name)}" : "Enter a name.");
-
-            FormRow("Project remote");
-            ImGui.SetNextItemWidth(-float.Epsilon);
-            ImGui.InputTextWithHint("##remote", "http://   (optional)", ref _newRemote, 512);
-            if (remoteError != null)
-                ImGui.TextColored(EditorTheme.Error, remoteError);
-            else
-                ImGui.TextDisabled("Optional. Lets collaborators with your token work on the project with you.");
-            EndForm();
+            ImGui.EndChild();
         }
+        ImGui.EndChild();
 
-        if (remote.Length > 0)
-            DrawRemoteOptions();
-
-        ImGui.Spacing();
-        ImGui.Spacing();
         ErrorLine();
-        float width = ButtonWidth("Create Project");
-        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X - width);
+        float cancel = ButtonWidth("Cancel"), create = ButtonWidth("Create project");
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X - cancel - create - ImGui.GetStyle().ItemSpacing.X);
+        if (ImGui.Button("Cancel", new Vector2(cancel, ImGui.GetFrameHeight() + 6)))
+            SetPage(Page.Projects);
+        ImGui.SameLine();
         bool canCreate = name.Length > 0 && _newDirectory.Trim().Length > 0 && remoteValid;
         ImGui.BeginDisabled(!canCreate);
-        bool create = EditorTheme.PrimaryButton("Create Project", new Vector2(width, ImGui.GetFrameHeight() + 6));
+        bool pressed = EditorTheme.PrimaryButton("Create project", new Vector2(create, ImGui.GetFrameHeight() + 6));
         ImGui.EndDisabled();
-        if (create && canCreate)
+        if (pressed && canCreate)
             Create(name, remote);
+    }
+
+    private void DrawTemplateList()
+    {
+        ImGui.PushFont(EditorFonts.Bold);
+        ImGui.TextUnformatted("Templates");
+        ImGui.PopFont();
+        ImGui.Spacing();
+        IReadOnlyList<ProjectTemplate> templates = ProjectTemplates.All;
+        ImDrawListPtr drawList = ImGui.GetWindowDrawList();
+        for (int i = 0; i < templates.Count; i++)
+        {
+            ImGui.PushID(i);
+            Vector2 min = ImGui.GetCursorScreenPos();
+            float width = ImGui.GetContentRegionAvail().X;
+            if (ImGui.Selectable("##template", i == _templateIndex, ImGuiSelectableFlags.None, new Vector2(0, 64)))
+                _templateIndex = i;
+            Tile(drawList, new Vector2(min.X + 8, min.Y + 10), 42, Initial(templates[i].DisplayName), TileColor(templates[i].DisplayName));
+            drawList.PushClipRect(min, min + new Vector2(width, 64), true);
+            ImGui.PushFont(EditorFonts.Bold);
+            drawList.AddText(new Vector2(min.X + 60, min.Y + 10), ImGui.GetColorU32(EditorTheme.Text), templates[i].DisplayName);
+            ImGui.PopFont();
+            drawList.AddText(new Vector2(min.X + 60, min.Y + 12 + ImGui.GetTextLineHeight()), ImGui.GetColorU32(EditorTheme.TextDim), "3D · all platforms");
+            drawList.PopClipRect();
+            ImGui.PopID();
+        }
+        ImGui.Spacing();
+        ImGui.PushStyleColor(ImGuiCol.Text, EditorTheme.TextDim);
+        ImGui.TextWrapped(templates[_templateIndex].Description);
+        ImGui.PopStyleColor();
     }
 
     private void DrawRemoteOptions()

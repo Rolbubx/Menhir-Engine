@@ -12,6 +12,12 @@ public sealed class EditorMcpService : IDisposable
 
     public bool IsRunning => _server is { IsRunning: true };
 
+    /// <summary>The server's address while it runs, else the default one.</summary>
+    public string Url => _server?.Url ?? $"http://127.0.0.1:{McpHttpServer.DefaultPort}/mcp";
+
+    /// <summary>The bearer token clients must send (created on first use).</summary>
+    public string Token => McpHttpServer.LoadOrCreateToken(TokenFile);
+
     public static string TokenFile => Path.Combine(EditorPaths.ConfigDirectory, "mcp-token.txt");
 
     public void Start()

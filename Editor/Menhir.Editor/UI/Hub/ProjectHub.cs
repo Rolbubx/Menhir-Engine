@@ -4,6 +4,7 @@ using Menhir.Editor.Assets;
 using Menhir.Editor.Logging;
 using Menhir.Editor.Projects;
 using Menhir.Editor.UI.Dialogs;
+using Menhir.Editor.Mcp;
 using Menhir.Editor.Updates;
 
 namespace Menhir.Editor.UI.Hub;
@@ -18,6 +19,7 @@ public sealed class ProjectHub
     {
         Projects,
         Installs,
+        Mcp,
         NewProject,
     }
 
@@ -36,6 +38,9 @@ public sealed class ProjectHub
     private readonly Action<Project> _openProject;
     private readonly string? _samplePath;
     private readonly Func<Release?> _availableUpdate;
+    private readonly EditorMcpService? _mcp;
+    private readonly Action<bool>? _setMcpEnabled;
+    private bool _showToken;
     private readonly FolderPickerPopup _folderPicker = new();
 
     private Page _page = Page.Projects;
@@ -63,8 +68,11 @@ public sealed class ProjectHub
     private OwnerLeavePolicy _ownerLeavePolicy = OwnerLeavePolicy.TerminateAndSave;
     private AssetDelivery _assetDelivery = AssetDelivery.EncryptedCopy;
 
-    public ProjectHub(EditorPreferences preferences, Action<Project> openProject, string? samplePath, Func<Release?>? availableUpdate = null)
+    public ProjectHub(EditorPreferences preferences, Action<Project> openProject, string? samplePath, Func<Release?>? availableUpdate = null,
+        EditorMcpService? mcp = null, Action<bool>? setMcpEnabled = null)
     {
+        _mcp = mcp;
+        _setMcpEnabled = setMcpEnabled;
         _preferences = preferences;
         _openProject = openProject;
         _samplePath = samplePath;
@@ -144,6 +152,9 @@ public sealed class ProjectHub
                 case Page.Installs:
                     DrawInstallsPage();
                     break;
+                case Page.Mcp:
+                    DrawMcpPage();
+                    break;
                 default:
                     DrawNewProjectPage();
                     break;
@@ -180,6 +191,8 @@ public sealed class ProjectHub
                 SetPage(Page.Projects);
             if (ImGui.Selectable($"  {Icons.Layers}   Installs", _page == Page.Installs, ImGuiSelectableFlags.None, size))
                 SetPage(Page.Installs);
+            if (ImGui.Selectable($"  {Icons.Settings}   MCP", _page == Page.Mcp, ImGuiSelectableFlags.None, size))
+                SetPage(Page.Mcp);
             ImGui.PopStyleVar();
 
             // Version and update, at the bottom.
@@ -651,6 +664,97 @@ public sealed class ProjectHub
         {
             _error = $"Could not start {install.Executable}: {e.Message}";
         }
+    }
+
+    // ---- MCP ---------------------------------------------------------------------------------
+
+    private void DrawMcpPage()
+    {
+        PageTitle("MCP", "Let an AI agent (Claude Code, Cursor, ...) drive the editor.");
+        ImGui.Spacing();
+        if (_mcp == null)
+        {
+            ImGui.TextDisabled("The MCP server is not available here.");
+            return;
+        }
+
+        bool running = _mcp.IsRunning;
+        if (ImGui.Checkbox("MCP server enabled", ref running))
+            _setMcpEnabled?.Invoke(running);
+        ImGui.SameLine();
+        ImGui.TextColored(_mcp.IsRunning ? EditorTheme.AccentBright : EditorTheme.TextDim,
+            _mcp.IsRunning ? $"Running on {_mcp.Url}" : "Stopped: start it, then connect your agent");
+        ImGui.TextDisabled("Local only (127.0.0.1) and protected by a token. Tools: create_script, read_script, compile, run_script_in_command_bar, play_mode, screenshot, build.");
+
+        string url = _mcp.Url, token;
+        try
+        {
+            token = _mcp.Token;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            ImGui.TextColored(EditorTheme.Error, $"Cannot read the token: {e.Message}");
+            return;
+        }
+
+        if (!ImGui.BeginChild("##mcpBody", Vector2.Zero))
+        {
+            ImGui.EndChild();
+            return;
+        }
+        SectionTitle("Token");
+        string shown = _showToken ? token : new string('•', 24);
+        ImGui.TextUnformatted(shown);
+        ImGui.SameLine();
+        if (ImGui.SmallButton(_showToken ? "Hide" : "Show"))
+            _showToken = !_showToken;
+        ImGui.SameLine();
+        if (ImGui.SmallButton("Copy token"))
+            ImGui.SetClipboardText(token);
+        ImGui.TextDisabled($"Stored in {EditorMcpService.TokenFile}. Anyone with it can control this editor, so keep it private.");
+
+        CopyBlock("Claude Code: run this in a terminal",
+            $"claude mcp add --transport http menhir {url} --header \"Authorization: Bearer {token}\"", token);
+        CopyBlock("Other clients (Cursor, VS Code, ...): add this to their MCP config",
+            string.Join(Environment.NewLine,
+                "{",
+                "  \"mcpServers\": {",
+                "    \"menhir\": {",
+                "      \"type\": \"http\",",
+                $"      \"url\": \"{url}\",",
+                $"      \"headers\": {{ \"Authorization\": \"Bearer {token}\" }}",
+                "    }",
+                "  }",
+                "}"), token);
+        CopyBlock("Or paste this prompt to your agent and let it set things up",
+            $"Connect to the Menhir Engine editor through MCP. It is a Streamable HTTP MCP server at {url} " +
+            $"that needs the header \"Authorization: Bearer {token}\". Add it to your MCP configuration under the name \"menhir\" " +
+            "(for Claude Code: claude mcp add --transport http menhir <url> --header \"Authorization: Bearer <token>\"), then restart or reload " +
+            "so the tools appear. Its tools are create_script {content, name, type: c|cpp}, read_script {name, from, to or \"MAX\"}, compile, " +
+            "run_script_in_command_bar {content}, play_mode {start|stop}, screenshot and build. Once connected, call compile to check it works.", token);
+        ImGui.EndChild();
+    }
+
+    /// <summary>A heading, the text in a wrapped box (the token hidden unless shown) and a Copy button for the real text.</summary>
+    private void CopyBlock(string title, string text, string token)
+    {
+        SectionTitle(title);
+        ImGui.PushID(title);
+        string display = _showToken ? text : text.Replace(token, new string((char)0x2022, 12));
+        float width = ImGui.GetContentRegionAvail().X - 24;
+        int lines = 0;
+        foreach (string line in display.Split((char)10))
+            lines += Math.Max(1, (int)Math.Ceiling(ImGui.CalcTextSize(line).X / Math.Max(1, width)));
+        ImGui.PushStyleColor(ImGuiCol.ChildBg, EditorTheme.Field);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(10, 8));
+        if (ImGui.BeginChild("##text", new Vector2(0, ImGui.GetTextLineHeightWithSpacing() * lines + 18), ImGuiChildFlags.AlwaysUseWindowPadding))
+            ImGui.TextWrapped(display);
+        ImGui.EndChild();
+        ImGui.PopStyleVar();
+        ImGui.PopStyleColor();
+        if (ImGui.Button($"{Icons.Copy}  Copy"))
+            ImGui.SetClipboardText(text);
+        ImGui.PopID();
     }
 
     // ---- New Project -------------------------------------------------------------------------

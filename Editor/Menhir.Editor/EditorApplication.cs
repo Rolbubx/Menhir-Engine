@@ -81,7 +81,14 @@ public sealed class EditorApplication : IDisposable
         _play = new PlayMode(_context, _scripts);
         _mcp = new EditorMcpService(() => new EditorMcpTools(_context, _scripts, _play, _build, _commandBar, _ui, RequestScreenshot).All());
         _statusBar = new StatusBar(Log.Messages, ShowConsole);
-        _hub = new ProjectHub(_preferences, OpenProject, ProjectLocator.FindSample(), () => _updateDialog.Available);
+        _hub = new ProjectHub(_preferences, OpenProject, ProjectLocator.FindSample(), () => _updateDialog.Available, _mcp, enabled =>
+        {
+            _preferences.McpEnabled = enabled;
+            if (enabled)
+                _mcp.Start();
+            else
+                _mcp.Stop();
+        });
         OpenStartupProject(args);
         if (_preferences.McpEnabled || args.Contains("--mcp"))
             _mcp.Start();

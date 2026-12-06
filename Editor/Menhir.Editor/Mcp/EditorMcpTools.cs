@@ -37,6 +37,12 @@ public sealed class EditorMcpTools
 
     public IReadOnlyList<McpTool> All() =>
     [
+        new("help",
+            "Returns the documentation of the API: the script API (C simple syntax, classic API, C++ classes), input, and these " +
+            "tools. Call it first when you do not know how to write a script. topic narrows it to one of: all (default), " +
+            "scripting, input, mcp.",
+            Schema(("topic", "string", "'all' (default), 'scripting', 'input' or 'mcp'.", false)),
+            Help),
         new("create_script",
             "Creates a script file in the open project (Assets/Scripts/<name>.c or .cpp). C scripts use the simple syntax " +
             "(MH_VARS, MH_START() { } ... see Docs/Scripting.md), C++ scripts are a class deriving from MenhirEngine. " +
@@ -72,6 +78,12 @@ public sealed class EditorMcpTools
             "Builds the game (File > Build): Build/<name>/ in the project with the executable. Returns once it finished.",
             Schema(), BuildGame),
     ];
+
+    private static Task<McpToolResult> Help(JsonObject args, CancellationToken cancel)
+    {
+        string? topic = args["topic"] is JsonValue t && t.TryGetValue(out string? text) ? text : null;
+        return Task.FromResult(McpToolResult.Text(ApiDocs.Read(topic, AppContext.BaseDirectory)));
+    }
 
     private async Task<McpToolResult> CreateScript(JsonObject args, CancellationToken cancel)
     {

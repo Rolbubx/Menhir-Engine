@@ -9,7 +9,7 @@ using Silk.NET.OpenGL;
 namespace Menhir.Editor.Rendering.OpenGL;
 
 /// <summary>OpenGL 3.3 Core implementation of <see cref="IRenderer"/>.</summary>
-public sealed unsafe class GLRenderer : IRenderer
+public sealed unsafe partial class GLRenderer : IRenderer
 {
     private const float OutlineScale = 1.06f;
 
@@ -412,13 +412,14 @@ public sealed unsafe class GLRenderer : IRenderer
 
         _gl.Enable(EnableCap.CullFace);
         _gl.CullFace(TriangleFace.Back);
-        _gl.FrontFace(FrontFaceDirection.Ccw);
+        _gl.FrontFace(_mirrored ? FrontFaceDirection.CW : FrontFaceDirection.Ccw);
 
         _meshShader.Use();
         _meshShader.Set("uModel", model);
         _meshShader.Set("uNormalMatrix", normalMatrix);
         _meshShader.Set("uViewProjection", _viewProjection);
         _meshShader.Set("uCameraPosition", _view.CameraPosition);
+        _meshShader.Set("uClipPlane", _clipPlane);
         _meshShader.Set("uBaseColor", surface.BaseColor);
         _meshShader.Set("uMetallic", surface.Metallic);
         _meshShader.Set("uSmoothness", surface.Smoothness);
@@ -537,6 +538,7 @@ public sealed unsafe class GLRenderer : IRenderer
         _gridShader.Dispose();
         _skyShader.Dispose();
         DeleteCloudTextures();
+        DisposeWater();
         _postProcessor.Dispose();
         _shadowMaps.Dispose();
         _gl.DeleteVertexArray(_gridVao);

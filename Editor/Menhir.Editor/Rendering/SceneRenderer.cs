@@ -125,6 +125,8 @@ public sealed class SceneRenderer : IDisposable
         foreach (MeshDraw draw in draws)
             if (!draw.Surface.Transparent)
                 _renderer.DrawMesh(draw.Mesh, draw.Model, draw.Surface);
+        if (environment.Waters.Count > 0)
+            _renderer.DrawWaters(environment.Waters, draws.Where(d => !d.Surface.Transparent).ToList(), environment.Sky);
         // Transparent meshes over everything opaque, far to near.
         foreach (MeshDraw draw in draws.Where(d => d.Surface.Transparent)
                      .OrderByDescending(d => Vector3.DistanceSquared(d.Model.Translation, view.CameraPosition)))

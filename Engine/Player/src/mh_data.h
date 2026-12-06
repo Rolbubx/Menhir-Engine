@@ -200,6 +200,19 @@ typedef struct {
 } mh_script_data;
 
 typedef struct {
+    float level;
+    vec2 center, size;
+    float wave_height, wave_length, choppiness;
+    vec2 wind;
+    float spread, speed, ripple_strength, ripple_scale;
+    vec3 shallow_color, deep_color, absorption;
+    float depth_color_rate;
+    int reflection;
+    float reflection_scale, reflection_distortion, refraction_strength, fresnel_f0, specular_strength, shininess, sparkle,
+        crest_light, foam_amount, shore_foam_width, edge_softness, edge_fade;
+} mh_water;
+
+typedef struct {
     char *name;
     int sun_disk;
     float sun_size, sun_size_convergence, atmosphere_thickness;
@@ -229,6 +242,8 @@ typedef struct {
     char **entity_names; /* per entity */
     int script_count;
     mh_script_data *scripts; /* in entity order, then component order */
+    int water_count;
+    mh_water *waters; /* Super Definition Pipeline only */
 } mh_scene;
 
 typedef struct {

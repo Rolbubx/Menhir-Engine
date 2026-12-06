@@ -52,6 +52,12 @@ public static class ComponentDrawer
     public static void Draw(object target, Action<PropertyInfo, object?> set, AssetDatabase? assets,
         RenderPipeline pipeline = RenderPipeline.SuperDefinition)
     {
+        if (pipeline != RenderPipeline.SuperDefinition && target.GetType().GetCustomAttribute<SuperDefinitionOnlyAttribute>() != null)
+        {
+            ImGui.TextDisabled("Only the Menhir Super Definition Pipeline draws this.");
+            return;
+        }
+
         if (!PropertyTable.Begin("##properties"))
             return;
 

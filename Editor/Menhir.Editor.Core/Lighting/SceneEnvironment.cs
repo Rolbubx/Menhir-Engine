@@ -5,6 +5,9 @@ using Menhir.Editor.Scenes;
 
 namespace Menhir.Editor.Lighting;
 
+/// <summary>A Water component with where it lies: its height and its centre on the ground (x, z).</summary>
+public sealed record WaterBody(Water Water, float Level, Vector2 Center);
+
 /// <summary>A point or spot light, in world space, ready for the shaders.</summary>
 /// <param name="Direction">Where a spot light points (unused for point lights).</param>
 /// <param name="Color">Linear color times intensity.</param>
@@ -75,6 +78,9 @@ public sealed class SceneEnvironment
     /// <summary>The scene's Global Shader component (a Menhir shader over the whole image), if it has one with a shader.</summary>
     public GlobalShader? GlobalShader { get; init; }
 
+    /// <summary>The bodies of water, drawn by the Super Definition Pipeline only (empty in the others).</summary>
+    public IReadOnlyList<WaterBody> Waters { get; init; } = [];
+
     public static SceneEnvironment Gather(Scene scene, RenderPipeline pipeline = RenderPipeline.Universal) => Gather([scene], pipeline);
 
     /// <summary>
@@ -140,8 +146,22 @@ public sealed class SceneEnvironment
             AmbientBottom = bottom,
             AdditionalLights = additional,
             PostProcessing = GatherPostProcessing(active),
+            Waters = pipeline == RenderPipeline.SuperDefinition ? GatherWaters(scenes) : [],
             GlobalShader = active.Entities.SelectMany(e => e.Components.OfType<GlobalShader>()).FirstOrDefault(g => g.Shader != null),
         };
+    }
+
+    private static List<WaterBody> GatherWaters(IReadOnlyList<Scene> scenes)
+    {
+        var waters = new List<WaterBody>();
+        foreach (Scene scene in scenes)
+        foreach (Entity entity in scene.Entities)
+            if (entity.GetComponent<Water>() is { } water)
+            {
+                Vector3 position = scene.GetWorldMatrix(entity).Translation;
+                waters.Add(new WaterBody(water, position.Y, new Vector2(position.X, position.Z)));
+            }
+        return waters;
     }
 
     private static PostProcessStack GatherPostProcessing(Scene scene) => new()

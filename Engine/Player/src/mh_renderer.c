@@ -45,6 +45,7 @@ typedef struct {
     vec3 cloud_offset;
 
     struct mh_post_state *post;
+    struct mh_water_set *water;
 } mh_renderer;
 
 static void mh_post_init(mh_renderer *r);
@@ -153,6 +154,21 @@ typedef struct {
     mat4 model, normal_matrix;
     const mh_mesh_renderer *renderer;
 } mh_draw;
+
+static void mh_draw_item(const mh_draw *d)
+{
+    const mh_mesh_renderer *renderer = d->renderer;
+    mh_set_m4("uModel", d->model);
+    mh_set_m4("uNormalMatrix", d->normal_matrix);
+    mh_set_v4("uBaseColor", renderer->color);
+    mh_set_f("uMetallic", renderer->metallic);
+    mh_set_f("uSmoothness", renderer->smoothness);
+    mh_set_i("uReceiveShadows", renderer->receive_shadows ? 1 : 0);
+    mh_set_i("uShader", renderer->shader);
+    if (renderer->shader != 0)
+        mh_set_v4v("uParam", renderer->params, MH_MAX_SHADER_PARAMS);
+    mh_draw_mesh(d->mesh);
+}
 
 static void mh_draw_slice(const mh_shadow_slice *slice, const mh_draw *draws, int draw_count)
 {
@@ -407,6 +423,8 @@ static void mh_renderer_release_unused(mh_renderer *r, const mh_world *w)
     r->texture_count = kept;
 }
 
+#include "mh_water.c"
+
 /* One frame of the loaded scenes into the renderer's output texture, like SceneRenderer.Render. */
 static void mh_render_frame(mh_renderer *r, const mh_game *game, const mh_world *w, const mh_view *view)
 {
@@ -501,24 +519,25 @@ static void mh_render_frame(mh_renderer *r, const mh_game *game, const mh_world 
         order[at] = i;
         distance[at] = dist;
     }
-    for (int k = 0; k < ordered; k++) {
+    int water_drawn = 0;
+    for (int k = 0; k <= ordered; k++) {
+        if (k == opaque_count && !water_drawn) {
+            water_drawn = 1;
+            mh_water_draw(r, w, &env, view, draws, draw_count);
+            glEnable(GL_CULL_FACE);
+            glCullFace(GL_BACK);
+            glFrontFace(GL_CCW);
+        }
+        if (k == ordered)
+            break;
         int i = order[k];
         const mh_mesh_renderer *renderer = draws[i].renderer;
-        mh_set_m4("uModel", draws[i].model);
-        mh_set_m4("uNormalMatrix", draws[i].normal_matrix);
-        mh_set_v4("uBaseColor", renderer->color);
-        mh_set_f("uMetallic", renderer->metallic);
-        mh_set_f("uSmoothness", renderer->smoothness);
-        mh_set_i("uReceiveShadows", renderer->receive_shadows ? 1 : 0);
-        mh_set_i("uShader", renderer->shader);
-        if (renderer->shader != 0)
-            mh_set_v4v("uParam", renderer->params, MH_MAX_SHADER_PARAMS);
         if (renderer->transparent) {
             glEnable(GL_BLEND);
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
             glDepthMask(GL_FALSE);
         }
-        mh_draw_mesh(draws[i].mesh);
+        mh_draw_item(&draws[i]);
         if (renderer->transparent) {
             glDepthMask(GL_TRUE);
             glDisable(GL_BLEND);

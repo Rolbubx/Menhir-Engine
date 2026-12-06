@@ -70,6 +70,7 @@ build files but have not been tried yet.
 | `src/mh_gl.c`, `mh_renderer.c`, `mh_post.c` | OpenGL helpers, scene passes, post-processing (`GLRenderer`, `GLPostProcessor`) |
 | `src/mh_sky.c` | The Nishita sky: the air's coefficients and the sunlight that reaches the ground (`Lighting/NishitaSky.cs`) |
 | `src/mh_clouds.c` | The sky's volumetric clouds: the noise textures, generated from the scene's seed (`Lighting/CloudNoise.cs`) |
+| `src/mh_water.c` | The Super Definition Pipeline's water: the FFT ocean, its reflection and refraction (`Oceans/OceanWaves.cs`, `Rendering/OpenGL/GLRenderer.Water.cs`) |
 | `src/mh_dump.c` | `--dump` and `--simulate` |
 
 Not there yet: audio.

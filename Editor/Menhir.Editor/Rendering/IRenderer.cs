@@ -55,6 +55,12 @@ public interface IRenderer : IDisposable
     void DrawMesh(IMesh mesh, in Matrix4x4 model, in SurfaceParams surface);
 
     /// <summary>
+    /// Draws the bodies of water over the opaque meshes and sky drawn so far (refracting them, and reflecting
+    /// <paramref name="opaque"/> and the sky in a mirror pass). Super Definition Pipeline only; call it before the transparent meshes.
+    /// </summary>
+    void DrawWaters(IReadOnlyList<WaterBody> waters, IReadOnlyList<MeshDraw> opaque, ProceduralSkybox sky);
+
+    /// <summary>
     /// Applies the effects of <paramref name="stack"/> to the HDR image and writes the displayed image
     /// (tonemapped, gamma-encoded). <paramref name="colorLookup"/> is the texture of the Color Lookup effect.
     /// </summary>

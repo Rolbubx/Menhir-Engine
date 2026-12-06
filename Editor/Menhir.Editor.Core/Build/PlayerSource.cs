@@ -14,7 +14,7 @@ public static class PlayerSource
 {
     public const string ShadersHeader = "shaders.gen.h";
 
-    private static readonly Type[] ShaderClasses = [typeof(Shaders), typeof(SkyShaders), typeof(PostProcessShaders), typeof(ShadowShaders)];
+    private static readonly Type[] ShaderClasses = [typeof(Shaders), typeof(SkyShaders), typeof(PostProcessShaders), typeof(ShadowShaders), typeof(WaterShaders)];
 
     // Editor overlays (selection outline, grid), not drawn by the game.
     private static readonly HashSet<string> EditorOnly =

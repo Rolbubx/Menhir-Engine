@@ -10,6 +10,7 @@ public static class Shaders
         uniform mat4 uModel;
         uniform mat4 uNormalMatrix;
         uniform mat4 uViewProjection;
+        uniform vec4 uClipPlane;   // the water's reflection keeps what is above the water (GL_CLIP_DISTANCE0 on)
 
         out vec3 vWorldPosition;
         out vec3 vNormal;
@@ -19,6 +20,7 @@ public static class Shaders
             vec4 world = uModel * vec4(aPosition, 1.0);
             vWorldPosition = world.xyz;
             vNormal = mat3(uNormalMatrix) * aNormal;
+            gl_ClipDistance[0] = dot(world, uClipPlane);
             gl_Position = uViewProjection * world;
         }
         """;

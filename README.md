@@ -171,6 +171,7 @@ The viewport renders like URP: scenes are lit and drawn in HDR, then post-proces
   same settings and defaults (sun disk, sun size and convergence, atmosphere thickness, sky tint, ground
   color, exposure). The sky also gives the ambient light. Scenes without one use the defaults.
   Nishita and the clouds belong to the Super Definition Pipeline (MSDP); the Universal one keeps the Hillaire sky, without clouds (a project can switch in Project Settings, the scenes keep their settings).
+  The Super Definition Pipeline also has the **Water** component (FFT ocean with reflection, refraction and foam, [Docs/Water.md](Docs/Water.md)).
   Its **Model** picks the atmosphere: *Hillaire* (the Unity-like sky above, with ozone and multiple scattering) or
   *Nishita* (the default, the Solcite engine's sky: single scattering with an adjustable planet, air and haze, the
   camera's altitude, stars, a faint night ambient light, and sunlight that the air reddens and dims: the sun's light

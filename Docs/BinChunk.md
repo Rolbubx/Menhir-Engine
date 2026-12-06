@@ -99,6 +99,12 @@ The player compiles `fragment` with the graphics driver when the renderer starts
     converts each value to its field's type (and warns when it does not fit), like Play mode.
 13. Global shader ([Shaders.md](Shaders.md)): `u32` number (0: none, else the 1-based index in the `SHDR` chunk's
     global shaders) and, when not 0, `u32` param count then `vec4` × count.
+14. Water ([Water.md](Water.md); empty unless the project uses the Super Definition Pipeline): `u32` count, then
+    `f32` level (y), `vec2` centre (x, z), `vec2` size, `f32` wave height, wave length, choppiness, `vec2` wind
+    direction, `f32` direction spread, speed, ripple strength, ripple scale, `vec3` shallow color, deep color
+    (linear), absorption, `f32` depth color rate, `bool` reflection, `f32` reflection scale, reflection distortion,
+    refraction strength, Fresnel F0, specular strength, shininess, sparkle, crest light, foam amount, shore foam
+    width, edge softness, edge fade.
 
 The game computes the rest each frame, like the editor: world matrices, the sun and the lights,
 the camera, shadow cascades and slices, and what depends on the window's size.

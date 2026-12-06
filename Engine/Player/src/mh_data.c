@@ -470,6 +470,42 @@ static void mh_load_scene(mh_data *data, int index, mh_scene *scene)
             scene->post.screen_params[p] = mh_vec4(&r);
         scene->post.screen_param_count = (int)params;
     }
+    uint32_t water_total = mh_u32(&r);
+    if (water_total > (r.size - r.at) / 100)
+        mh_fatal("the %s chunk of the data file is cut off", r.what);
+    scene->water_count = (int)water_total;
+    scene->waters = mh_alloc(sizeof(mh_water) * (size_t)(water_total ? water_total : 1));
+    for (uint32_t i = 0; i < water_total; i++) {
+        mh_water *w = &scene->waters[i];
+        w->level = mh_f32(&r);
+        w->center = mh_vec2(&r);
+        w->size = mh_vec2(&r);
+        w->wave_height = mh_f32(&r);
+        w->wave_length = mh_f32(&r);
+        w->choppiness = mh_f32(&r);
+        w->wind = mh_vec2(&r);
+        w->spread = mh_f32(&r);
+        w->speed = mh_f32(&r);
+        w->ripple_strength = mh_f32(&r);
+        w->ripple_scale = mh_f32(&r);
+        w->shallow_color = mh_vec3(&r);
+        w->deep_color = mh_vec3(&r);
+        w->absorption = mh_vec3(&r);
+        w->depth_color_rate = mh_f32(&r);
+        w->reflection = mh_u32(&r) != 0;
+        w->reflection_scale = mh_f32(&r);
+        w->reflection_distortion = mh_f32(&r);
+        w->refraction_strength = mh_f32(&r);
+        w->fresnel_f0 = mh_f32(&r);
+        w->specular_strength = mh_f32(&r);
+        w->shininess = mh_f32(&r);
+        w->sparkle = mh_f32(&r);
+        w->crest_light = mh_f32(&r);
+        w->foam_amount = mh_f32(&r);
+        w->shore_foam_width = mh_f32(&r);
+        w->edge_softness = mh_f32(&r);
+        w->edge_fade = mh_f32(&r);
+    }
 #undef MH_ENTITY_INDEX
     free(bytes);
 }
@@ -513,6 +549,7 @@ static void mh_free_scene(mh_scene *scene)
         free(d->values);
     }
     free(scene->scripts);
+    free(scene->waters);
     memset(scene, 0, sizeof(*scene));
 }
 

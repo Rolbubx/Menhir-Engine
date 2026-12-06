@@ -489,6 +489,41 @@ public static class GameDataExporter
             for (int k = 0; k < screen.Params.Count; k++)
                 w.Vec4(screenValues[k]);
         }
+
+        // Water (Super Definition Pipeline only: the environment has none otherwise).
+        w.U32((uint)environment.Waters.Count);
+        foreach (WaterBody body in environment.Waters)
+        {
+            Water water = body.Water;
+            w.F32(body.Level);
+            w.Vec2(body.Center);
+            w.Vec2(water.Size);
+            w.F32(water.WaveHeight);
+            w.F32(water.WaveLength);
+            w.F32(water.Choppiness);
+            w.Vec2(water.WindDirection);
+            w.F32(water.DirectionSpread);
+            w.F32(water.Speed);
+            w.F32(water.RippleStrength);
+            w.F32(water.RippleScale);
+            w.Vec3(Xyz(water.ShallowColor));
+            w.Vec3(Xyz(water.DeepColor));
+            w.Vec3(water.Absorption);
+            w.F32(water.DepthColorRate);
+            w.Bool(water.ReflectionEnabled);
+            w.F32(water.ReflectionScale);
+            w.F32(water.ReflectionDistortion);
+            w.F32(water.RefractionStrength);
+            w.F32(water.FresnelF0);
+            w.F32(water.SpecularStrength);
+            w.F32(water.Shininess);
+            w.F32(water.Sparkle);
+            w.F32(water.CrestLight);
+            w.F32(water.FoamAmount);
+            w.F32(water.ShoreFoamWidth);
+            w.F32(water.EdgeSoftness);
+            w.F32(water.EdgeFade);
+        }
         return w.ToArray();
     }
 

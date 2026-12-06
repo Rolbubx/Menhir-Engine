@@ -39,9 +39,10 @@ public sealed class EditorMcpTools
     [
         new("help",
             "Returns the documentation of the API: the script API (C simple syntax, classic API, C++ classes), input, and these " +
-            "tools. Call it first when you do not know how to write a script. topic narrows it to one of: all (default), " +
-            "scripting, input, mcp.",
-            Schema(("topic", "string", "'all' (default), 'scripting', 'input' or 'mcp'.", false)),
+            "tools, plus the scene components with every property (Camera, Light, MeshRenderer...) and the post-processing effects. " +
+            "Call it first when you do not know how to write a script. topic narrows it to one of: all (default), " +
+            "scripting, input, mcp, components, postprocessing.",
+            Schema(("topic", "string", "'all' (default), 'scripting', 'input', 'mcp', 'components' or 'postprocessing'.", false)),
             Help),
         new("create_script",
             "Creates a script file in the open project (Assets/Scripts/<name>.c or .cpp). C scripts use the simple syntax " +

@@ -18,7 +18,7 @@ token (made once, kept in `mcp-token.txt` next to the editor's `preferences.json
 
 | Tool | Arguments | What it does |
 |---|---|---|
-| `help` | `topic?` (`all`, `scripting`, `input`, `mcp`) | The API documentation (the files of `Docs/`), so an agent can learn the script API. |
+| `help` | `topic?` (`all`, `scripting`, `input`, `mcp`, `components`, `postprocessing`) | The API documentation: the files of `Docs/`, plus the scene components (every property, default and limit) and the post-processing effects, written from the editor itself. |
 | `create_script` | `name`, `type` (`c` or `cpp`), `content`, `overwrite?` | Writes `Assets/Scripts/<name>.c` or `.cpp`. Refuses to replace a script unless `overwrite` is true. |
 | `read_script` | `name`, `start?` (1), `end?` (a line, or `MAX`) | The numbered lines `start` to `end` of a script. |
 | `compile` | | Compiles the scripts now (what Play mode uses); returns the compiler's errors and warnings. |

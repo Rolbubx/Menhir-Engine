@@ -54,4 +54,24 @@ public sealed class ApiDocsTests : IDisposable
             Directory.Delete(empty);
         }
     }
+
+    [Fact]
+    public void Read_PostProcessing_ListsTheEffectsWithTheirSettings()
+    {
+        string text = ApiDocs.Read("postprocessing", _root);
+        Assert.Contains("### Bloom", text);
+        Assert.Contains("`threshold` (float; default 0.9", text);
+        Assert.Contains("### Vignette", text);
+        Assert.DoesNotContain("### Camera", text);
+    }
+
+    [Fact]
+    public void Read_Components_CoversEveryCategory()
+    {
+        string text = ApiDocs.Read("components", _root);
+        Assert.Contains("## Rendering", text);
+        Assert.Contains("### Light", text);
+        Assert.Contains("one of Directional, Point, Spot", text);
+        Assert.Contains("### Bloom", text);
+    }
 }

@@ -39,6 +39,10 @@ A type and id pair is unique. Unknown chunk types are ignored by readers.
 1. `string` name.
 2. Sky: `u32` sun disk (0 none, 1 simple, 2 high quality), `f32` sun size, `f32` sun size convergence,
    `f32` atmosphere thickness, `vec3` sky tint (gamma), `vec3` ground color, `f32` exposure.
+   Then the volumetric clouds (`ProceduralSkybox`): `bool` on, `f32` coverage, `f32` density, `f32` altitude (m),
+   `f32` thickness (m), `f32` size (m), `f32` detail, `f32` variation, `f32` evolution, `f32` wind speed (m/s),
+   `vec2` wind direction (unit, x and z), `f32` sun intensity, `f32` ambient intensity, `f32` anisotropy,
+   `i32` seed (the player generates the noise textures from it, as `CloudNoise` does).
 3. Ambient light, computed by the editor (`SkyModel.Ambient`): `vec3` top, horizon, bottom.
 4. Entities: `u32` count, then per entity `i32` parent index (−1: root), `vec3` position,
    `vec4` rotation (quaternion x, y, z, w), `vec3` scale. Indices follow the scene file's order.

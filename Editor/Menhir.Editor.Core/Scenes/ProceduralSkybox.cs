@@ -43,4 +43,66 @@ public sealed class ProceduralSkybox : Component
     [Range(0, 8)]
     [Tooltip("Strength of the ambient light coming from the sky.")]
     public float AmbientIntensity { get; set; } = 1f;
+
+    // ---- volumetric clouds -------------------------------------------------------------------------
+    // A slab of 3D noise that the sky shader ray-marches (distances in metres, world space), lit by
+    // the sun and the sky's ambient light and drifting with the wind. Camera above the slab: no clouds.
+
+    [Tooltip("Volumetric clouds, ray-marched in the sky: lit by the sun, self-shadowed, drifting with the wind.")]
+    public bool Clouds { get; set; } = true;
+
+    [Range(0, 1)]
+    [Tooltip("How much of the sky is covered: 0 clear, 1 overcast.")]
+    public float CloudCoverage { get; set; } = 0.5f;
+
+    [Range(0, 4)]
+    [Tooltip("Thickness of the cloud material: higher is darker and more opaque.")]
+    public float CloudDensity { get; set; } = 1f;
+
+    [Range(100, 8000)]
+    [Tooltip("Height of the cloud base above the ground, in metres.")]
+    public float CloudAltitude { get; set; } = 1500f;
+
+    [Range(100, 8000)]
+    [Tooltip("Height of the cloud layer, in metres.")]
+    public float CloudThickness { get; set; } = 2500f;
+
+    [Range(1000, 30000)]
+    [Tooltip("Size of one tile of the base noise, in metres: smaller gives more, smaller clouds.")]
+    public float CloudSize { get; set; } = 9000f;
+
+    [Range(0, 1)]
+    [Tooltip("How strongly the fine detail erodes the edges of the clouds: 0 is smooth blobs.")]
+    public float CloudDetail { get; set; } = 0.55f;
+
+    [Range(0, 1)]
+    [Tooltip("How much the cover and the height of the clouds change from place to place: 0 is the same everywhere.")]
+    public float CloudVariation { get; set; } = 0.6f;
+
+    [Range(0, 5)]
+    [Tooltip("How fast the weather and the cloud shapes change by themselves: 0 is only drifting with the wind.")]
+    public float CloudEvolution { get; set; } = 1f;
+
+    [Range(0, 200)]
+    [Tooltip("Wind speed in metres per second: 0 freezes the clouds.")]
+    public float CloudWindSpeed { get; set; } = 12f;
+
+    [Range(0, 360)]
+    [Tooltip("Wind direction in degrees on the ground plane: 0 blows towards +X, 90 towards +Z.")]
+    public float CloudWindDirection { get; set; } = 14f;
+
+    [Range(0, 4)]
+    [Tooltip("Strength of the sun's light on the clouds.")]
+    public float CloudSunIntensity { get; set; } = 1.8f;
+
+    [Range(0, 4)]
+    [Tooltip("Strength of the sky's ambient light on the clouds (their shaded sides).")]
+    public float CloudAmbientIntensity { get; set; } = 1.5f;
+
+    [Range(0, 0.95f)]
+    [Tooltip("Forward scattering of the droplets: higher gives a brighter silver lining towards the sun.")]
+    public float CloudAnisotropy { get; set; } = 0.6f;
+
+    [Tooltip("Changes the noise and the weather pattern.")]
+    public int CloudSeed { get; set; } = 1337;
 }

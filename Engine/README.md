@@ -58,6 +58,7 @@ build files but have not been tried yet.
 | `src/mh_scripts.c` | The scripts (`MENHIR_SCRIPTS` builds): the engine side of the API (`mh_api`), creating them with their saved values, their callbacks |
 | `src/mh_shadows.c` | Shadow map placement (`ShadowSetup`) |
 | `src/mh_gl.c`, `mh_renderer.c`, `mh_post.c` | OpenGL helpers, scene passes, post-processing (`GLRenderer`, `GLPostProcessor`) |
+| `src/mh_clouds.c` | The sky's volumetric clouds: the noise textures, generated from the scene's seed (`Lighting/CloudNoise.cs`) |
 | `src/mh_dump.c` | `--dump` and `--simulate` |
 
 Not there yet: audio.

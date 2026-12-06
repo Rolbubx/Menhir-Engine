@@ -36,6 +36,33 @@ public static class SkyShaders
         uniform vec3 uGroundColor;
         uniform float uExposure;
 
+        // Volumetric clouds (world units: metres). See ProceduralSkybox.Clouds.
+        uniform int uClouds;
+        uniform sampler3D uCloudShape;
+        uniform sampler3D uCloudDetail;
+        uniform sampler2D uCloudWeather;    // periodic noise (red): where clouds gather and how tall they grow
+        uniform vec3 uCameraPos;
+        uniform float uCloudMin;            // base height
+        uniform float uCloudMax;            // top height
+        uniform float uCloudCoverage;
+        uniform float uCloudDensity;
+        uniform float uCloudShapeScale;     // 1 / metres per noise tile
+        uniform float uCloudDetailTiling;
+        uniform float uCloudDetailStrength;
+        uniform vec3 uCloudOffset;          // wind drift
+        uniform int uCloudSteps;
+        uniform int uCloudLightSteps;
+        uniform vec3 uCloudSunColor;        // the sun's light on the clouds, before the air reddens it
+        uniform vec3 uCloudAmbient;         // the sky's light on the shaded sides
+        uniform float uCloudSunIntensity;
+        uniform float uCloudAnisotropy;
+        uniform float uCloudMaxDistance;
+        uniform float uCloudHaze;
+        uniform float uCloudTime;           // seconds
+        uniform float uCloudEvolution;
+        uniform float uCloudWeatherScale;   // 1 / metres of the weather pattern
+        uniform float uCloudVariation;
+
         out vec4 fragColor;
 
         // The atmosphere of Lighting.SkyModel (which documents it); distances in km.
@@ -173,6 +200,145 @@ public static class SkyShaders
             return MiePhase(-focusedEyeCos, focusedEyeCos * focusedEyeCos);
         }
 
+        // ---- volumetric clouds ---------------------------------------------------------------------------
+        // A slab of 3D-noise density, ray-marched with Beer-Lambert absorption, a dual-lobe Henyey-Greenstein
+        // phase function (silver lining), self-shadowing towards the sun and the sky's light on the shaded
+        // sides. The same technique as the clouds of the Solcite engine.
+
+        const float kCloudSigma = 0.006;   // extinction per metre at density 1
+
+        vec3 gCloudSun;       // the sun's light at the clouds, reddened by the air it crossed
+        vec3 gCloudAmbient;
+
+        float RemapRange(float v, float a, float b, float c, float d)
+        {
+            return c + (v - a) / (b - a) * (d - c);
+        }
+
+        float HenyeyGreenstein(float cosTheta, float g)
+        {
+            float g2 = g * g;
+            return (1.0 - g2) / (4.0 * PI * pow(1.0 + g2 - 2.0 * g * cosTheta, 1.5));
+        }
+
+        float InterleavedGradientNoise(vec2 p)
+        {
+            return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+        }
+
+        // 0..1: how much cloud the weather wants here. Two drifting copies of the noise: it never repeats and slowly changes.
+        float CloudWeather(vec2 xz)
+        {
+            vec2 uv = xz * uCloudWeatherScale;
+            float t = uCloudTime * uCloudEvolution * 0.0004;
+            float a = texture(uCloudWeather, uv + vec2(t, t * 0.6)).r;
+            float b = texture(uCloudWeather, uv * 1.73 + vec2(-t * 0.8, t * 1.1) + 0.37).r;
+            return clamp(a * 0.65 + b * 0.35, 0.0, 1.0);
+        }
+
+        // The cloud shapes billow and change: the 3D noise is read at a slowly moving height.
+        vec3 CloudEvolve() { return vec3(0.0, uCloudTime * uCloudEvolution * 0.0015, 0.0); }
+
+        // 0..1 cloud density at a world position (metres); lod picks the noise mip level.
+        float CloudDensity(vec3 p, float lod, bool detail)
+        {
+            float h = (p.y - uCloudMin) / (uCloudMax - uCloudMin);
+            if (h <= 0.0 || h >= 1.0) return 0.0;
+
+            // Random weather: how much cloud here, and how tall it grows (towers where it is thick, flat where thin).
+            float weather = CloudWeather(p.xz + uCloudOffset.xz);
+            float top = mix(1.0, 0.35 + 0.65 * weather, uCloudVariation);
+            float profile = smoothstep(0.0, 0.12, h) * (1.0 - smoothstep(top * 0.55, top, h));
+
+            vec3 q = (p + uCloudOffset) * uCloudShapeScale;
+            vec4 n = textureLod(uCloudShape, q + CloudEvolve(), lod);
+            float worleyFbm = n.g * 0.625 + n.b * 0.25 + n.a * 0.125;
+            // The Perlin-Worley channel only spans ~0.35..1, so stretch it to 0..1 and carve it with the Worley fBm.
+            float baseShape = clamp((n.r - 0.35) / 0.65, 0.0, 1.0);
+            float shape = baseShape * (0.4 + 0.6 * clamp(worleyFbm / 0.8, 0.0, 1.0));
+
+            float coverage = clamp(uCloudCoverage + (weather - 0.5) * 1.4 * uCloudVariation, 0.0, 1.0);
+            if (coverage <= 0.001) return 0.0;
+
+            float density = RemapRange(shape * profile, 1.0 - coverage, 1.0, 0.0, 1.0);
+            if (density <= 0.0) return 0.0;
+
+            if (detail)
+            {
+                vec3 dn = textureLod(uCloudDetail, (q + CloudEvolve() * 3.0) * uCloudDetailTiling, max(lod - 2.0, 0.0)).rgb;
+                float detailFbm = dn.r * 0.625 + dn.g * 0.25 + dn.b * 0.125;
+                // Wispy at the top, billowy at the bottom
+                float erosion = mix(detailFbm, 1.0 - detailFbm, clamp(h * 4.0, 0.0, 1.0)) * uCloudDetailStrength;
+                density = RemapRange(density, erosion, 1.0, 0.0, 1.0);
+            }
+            return clamp(density, 0.0, 1.0) * uCloudDensity;
+        }
+
+        // Optical depth from p towards the sun.
+        float CloudLightDepth(vec3 p)
+        {
+            float od = 0.0;
+            float len = 100.0;
+            for (int i = 0; i < uCloudLightSteps; ++i)
+            {
+                p += uToSun * len;
+                od += CloudDensity(p, 2.5, false) * len;
+                len *= 1.8;
+            }
+            return od * kCloudSigma;
+        }
+
+        // The sky color seen through the clouds along dir (skyColor: the clear sky in that direction, sun disk included).
+        vec3 ApplyClouds(vec3 skyColor, vec3 dir)
+        {
+            if (uClouds == 0 || dir.y < 0.004 || uCameraPos.y >= uCloudMax) return skyColor;
+
+            float t0 = max((uCloudMin - uCameraPos.y) / dir.y, 0.0);
+            float t1 = min((uCloudMax - uCameraPos.y) / dir.y, uCloudMaxDistance);
+            if (t1 <= t0) return skyColor;
+
+            float ds = (t1 - t0) / float(uCloudSteps);
+            float t = t0 + ds * InterleavedGradientNoise(gl_FragCoord.xy);
+            float lod = clamp(log2(max(ds * uCloudShapeScale * 64.0, 1.0)), 0.0, 5.0);
+
+            float cosTheta = dot(dir, uToSun);
+            float phase = 0.55 * HenyeyGreenstein(cosTheta, uCloudAnisotropy)
+                        + 0.45 * HenyeyGreenstein(cosTheta, -0.3);
+            phase *= 4.0 * PI * 0.5;   // isotropic scattering would give 1.0 (scaled to keep clouds from glowing)
+
+            vec3 scattered = vec3(0.0);
+            float transmittance = 1.0;
+
+            for (int i = 0; i < uCloudSteps; ++i)
+            {
+                vec3 p = uCameraPos + dir * t;
+                float d = CloudDensity(p, lod, true);
+                if (d > 0.002)
+                {
+                    float lightOd = CloudLightDepth(p);
+                    // Beer's law plus a cheap multiple-scattering term so deep cloud is not pitch black
+                    float energy = max(exp(-lightOd), exp(-lightOd * 0.25) * 0.7);
+                    float heightFrac = (p.y - uCloudMin) / (uCloudMax - uCloudMin);
+
+                    vec3 light = gCloudSun * energy * phase + gCloudAmbient * mix(0.55, 1.0, heightFrac);
+                    float stepTransmittance = exp(-d * kCloudSigma * ds);
+                    scattered += transmittance * light * (1.0 - stepTransmittance);
+                    transmittance *= stepTransmittance;
+                    if (transmittance < 0.01) break;
+                }
+                t += ds;
+            }
+
+            // Distant clouds fade into the sky, and clouds thin out towards the horizon.
+            float haze = 1.0 - exp(-(t0 + t1) * 0.5 * uCloudHaze);
+            float horizon = smoothstep(0.004, 0.08, dir.y);
+            float coverage = (1.0 - transmittance) * horizon;
+
+            vec3 clouds = mix(scattered, skyColor * (1.0 - transmittance), haze) * horizon;
+            return skyColor * (1.0 - coverage) + clouds;
+        }
+
+
         void main()
         {
             vec3 eyeRay = normalize(vRay);
@@ -221,6 +387,16 @@ public static class SkyShaders
                 float lightIntensity = clamp(length(uSunColor), 0.25, 1.0);
                 vec3 sunColor = factor * clamp(skyTransmittance, 0.0, 1.0) * uSunColor / lightIntensity;
                 color += sunColor * SunAttenuation(eyeRay);
+            }
+
+            if (uClouds != 0 && eyeRay.y > 0.0)
+            {
+                // The sun's light at the clouds, reddened by the air it crossed to get there (none after sunset).
+                float cloudHeightKm = kCameraHeight + 0.0005 * (uCloudMin + uCloudMax);
+                vec3 cloudPos = vec3(0.0, kPlanetRadius + cloudHeightKm, 0.0);
+                gCloudSun = uSunColor * uCloudSunIntensity * SunTransmittance(cloudPos);
+                gCloudAmbient = uCloudAmbient;
+                color = ApplyClouds(color, eyeRay);
             }
 
             fragColor = vec4(color, 1.0);

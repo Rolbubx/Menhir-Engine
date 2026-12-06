@@ -39,6 +39,7 @@
 
 #ifndef MENHIR_HEADLESS
 #include "mh_gl.c"
+#include "mh_clouds.c"
 #include "mh_renderer.c"
 #include "mh_post.c"
 #endif

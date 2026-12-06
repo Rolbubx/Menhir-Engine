@@ -183,6 +183,10 @@ typedef struct {
     float sun_size, sun_size_convergence, atmosphere_thickness;
     vec3 sky_tint_gamma, ground_color;
     float exposure;
+    int clouds, cloud_seed;
+    float cloud_coverage, cloud_density, cloud_altitude, cloud_thickness, cloud_size, cloud_detail, cloud_variation,
+        cloud_evolution, cloud_wind_speed, cloud_sun_intensity, cloud_ambient_intensity, cloud_anisotropy;
+    vec2 cloud_wind_direction;
     vec3 ambient_top, ambient_horizon, ambient_bottom;
 
     int entity_count;

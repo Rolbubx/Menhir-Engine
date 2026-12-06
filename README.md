@@ -163,6 +163,11 @@ The viewport renders like URP: scenes are lit and drawn in HDR, then post-proces
 - **Procedural Skybox** component: Unity's Skybox/Procedural (Rayleigh and Mie scattering), with the
   same settings and defaults (sun disk, sun size and convergence, atmosphere thickness, sky tint, ground
   color, exposure). The sky also gives the ambient light. Scenes without one use the defaults.
+  It also draws **volumetric clouds** (same technique as the Solcite engine's): a slab of tileable
+  Perlin-Worley noise that the sky shader ray-marches (Beer-Lambert absorption, silver lining, self-shadowing
+  towards the sun, the sky's light on the shaded sides), with random weather that drifts with the wind and
+  slowly changes. Coverage, density, altitude, thickness, size, detail, variation, evolution, wind, lighting and
+  seed are on the component (`Clouds` turns them off). The built game generates the same noise from the seed.
 - **Post-processing**: URP's volume overrides are components (Add Component → Post-processing),
   usually on a "Global Volume" entity; the checkbox in a component's header turns it off:
   Bloom, Channel Mixer, Chromatic Aberration, Color Adjustments, Color Curves, Color Lookup,

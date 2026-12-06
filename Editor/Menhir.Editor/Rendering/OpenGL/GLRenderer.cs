@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 using Menhir.Editor.Assets;
 using Menhir.Editor.Lighting;
@@ -53,6 +54,15 @@ public sealed unsafe class GLRenderer : IRenderer
     private Matrix4x4 _viewProjection;
     private int _previousFramebuffer;
     private readonly int[] _previousViewport = new int[4];
+
+    // The sky's volumetric clouds: noise textures (rebuilt when the seed changes) and a clock for the wind and the weather.
+    private const int CloudShapeUnit = 7, CloudDetailUnit = 8, CloudWeatherUnit = 9;
+    private uint _cloudShape, _cloudDetail, _cloudWeather;
+    private int _cloudSeed;
+    private readonly Stopwatch _cloudClock = Stopwatch.StartNew();
+    private double _cloudLastSeconds;
+    private float _cloudTime;
+    private Vector3 _cloudOffset;
 
     public GLRenderer(GL gl)
     {
@@ -228,11 +238,113 @@ public sealed unsafe class GLRenderer : IRenderer
         _skyShader.Set("uSkyTintGamma", new Vector3(tint.X, tint.Y, tint.Z));
         _skyShader.Set("uGroundColor", new Vector3(sky.GroundColor.X, sky.GroundColor.Y, sky.GroundColor.Z));
         _skyShader.Set("uExposure", sky.Exposure);
+        SetClouds(sky, environment);
         _gl.BindVertexArray(_emptyVao);
         _gl.DrawArrays(PrimitiveType.Triangles, 0, 3);
 
         _gl.DepthFunc(DepthFunction.Less);
         _gl.DepthMask(true);
+    }
+
+    /// <summary>
+    /// Uploads the cloud settings of the sky shader (in use) and binds the noise textures. The wind and the weather
+    /// advance with the real time between calls, so several views in one frame do not make the clouds run faster.
+    /// </summary>
+    private void SetClouds(ProceduralSkybox sky, SceneEnvironment environment)
+    {
+        // Samplers of different types must never share a unit, even when the clouds are off (and the sky draws).
+        _skyShader.Set("uCloudShape", CloudShapeUnit);
+        _skyShader.Set("uCloudDetail", CloudDetailUnit);
+        _skyShader.Set("uCloudWeather", CloudWeatherUnit);
+        _skyShader.Set("uClouds", sky.Clouds ? 1 : 0);
+        if (!sky.Clouds)
+            return;
+
+        double now = _cloudClock.Elapsed.TotalSeconds;
+        float delta = (float)Math.Min(now - _cloudLastSeconds, 0.1);   // a long pause is not a jump
+        _cloudLastSeconds = now;
+        float angle = sky.CloudWindDirection * MathF.PI / 180f;
+        _cloudOffset += new Vector3(MathF.Cos(angle), 0f, MathF.Sin(angle)) * (sky.CloudWindSpeed * delta);
+        _cloudTime += delta;
+
+        EnsureCloudTextures(sky.CloudSeed);
+        BindCloudTexture(CloudShapeUnit, TextureTarget.Texture3D, _cloudShape);
+        BindCloudTexture(CloudDetailUnit, TextureTarget.Texture3D, _cloudDetail);
+        BindCloudTexture(CloudWeatherUnit, TextureTarget.Texture2D, _cloudWeather);
+        _gl.ActiveTexture(TextureUnit.Texture0);
+
+        float thickness = MathF.Max(sky.CloudThickness, 1f);
+        _skyShader.Set("uCameraPos", _view.CameraPosition);
+        _skyShader.Set("uCloudMin", sky.CloudAltitude);
+        _skyShader.Set("uCloudMax", sky.CloudAltitude + thickness);
+        _skyShader.Set("uCloudCoverage", Math.Clamp(sky.CloudCoverage, 0f, 1f));
+        _skyShader.Set("uCloudDensity", MathF.Max(sky.CloudDensity, 0f));
+        _skyShader.Set("uCloudShapeScale", 1f / MathF.Max(sky.CloudSize, 1f));
+        _skyShader.Set("uCloudDetailTiling", 6f);
+        _skyShader.Set("uCloudDetailStrength", Math.Clamp(sky.CloudDetail, 0f, 0.95f));
+        _skyShader.Set("uCloudOffset", _cloudOffset);
+        _skyShader.Set("uCloudSteps", 32);
+        _skyShader.Set("uCloudLightSteps", 5);
+        _skyShader.Set("uCloudSunIntensity", MathF.Max(sky.CloudSunIntensity, 0f));
+        _skyShader.Set("uCloudAmbient", environment.AmbientTop * MathF.Max(sky.CloudAmbientIntensity, 0f));
+        _skyShader.Set("uCloudAnisotropy", Math.Clamp(sky.CloudAnisotropy, 0f, 0.95f));
+        _skyShader.Set("uCloudMaxDistance", 50000f);
+        _skyShader.Set("uCloudHaze", 2e-5f);
+        _skyShader.Set("uCloudTime", _cloudTime);
+        _skyShader.Set("uCloudEvolution", MathF.Max(sky.CloudEvolution, 0f));
+        _skyShader.Set("uCloudWeatherScale", 1f / 40000f);
+        _skyShader.Set("uCloudVariation", Math.Clamp(sky.CloudVariation, 0f, 1f));
+    }
+
+    private void BindCloudTexture(int unit, TextureTarget target, uint texture)
+    {
+        _gl.ActiveTexture(TextureUnit.Texture0 + unit);
+        _gl.BindTexture(target, texture);
+    }
+
+    /// <summary>Builds the tileable noise textures of the clouds (once, and again when the seed changes).</summary>
+    private void EnsureCloudTextures(int seed)
+    {
+        if (_cloudShape != 0 && _cloudSeed == seed)
+            return;
+        DeleteCloudTextures();
+        _cloudSeed = seed;
+        _cloudShape = CreateCloudVolume(CloudNoise.ShapeSize, CloudNoise.Shape(CloudNoise.ShapeSize, seed));
+        _cloudDetail = CreateCloudVolume(CloudNoise.DetailSize, CloudNoise.Detail(CloudNoise.DetailSize, seed + 100));
+        byte[] weather = CloudNoise.Weather(CloudNoise.WeatherSize, seed + 200);
+        fixed (byte* pixels = weather)
+            _cloudWeather = GLTextures.Create2D(_gl, CloudNoise.WeatherSize, CloudNoise.WeatherSize, InternalFormat.R8,
+                PixelFormat.Red, PixelType.UnsignedByte, pixels: pixels, wrap: TextureWrapMode.Repeat);
+    }
+
+    /// <summary>A repeating, mipmapped <c>size³</c> RGBA8 3D texture.</summary>
+    private uint CreateCloudVolume(int size, byte[] rgba)
+    {
+        uint texture = _gl.GenTexture();
+        _gl.BindTexture(TextureTarget.Texture3D, texture);
+        _gl.PixelStore(PixelStoreParameter.UnpackAlignment, 1);
+        fixed (byte* pixels = rgba)
+            _gl.TexImage3D(TextureTarget.Texture3D, 0, InternalFormat.Rgba8, (uint)size, (uint)size, (uint)size, 0,
+                PixelFormat.Rgba, PixelType.UnsignedByte, pixels);
+        _gl.TexParameter(TextureTarget.Texture3D, TextureParameterName.TextureWrapS, (int)TextureWrapMode.Repeat);
+        _gl.TexParameter(TextureTarget.Texture3D, TextureParameterName.TextureWrapT, (int)TextureWrapMode.Repeat);
+        _gl.TexParameter(TextureTarget.Texture3D, TextureParameterName.TextureWrapR, (int)TextureWrapMode.Repeat);
+        _gl.TexParameter(TextureTarget.Texture3D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
+        _gl.TexParameter(TextureTarget.Texture3D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.LinearMipmapLinear);
+        _gl.GenerateMipmap(TextureTarget.Texture3D);
+        _gl.BindTexture(TextureTarget.Texture3D, 0);
+        return texture;
+    }
+
+    private void DeleteCloudTextures()
+    {
+        if (_cloudShape != 0)
+            _gl.DeleteTexture(_cloudShape);
+        if (_cloudDetail != 0)
+            _gl.DeleteTexture(_cloudDetail);
+        if (_cloudWeather != 0)
+            _gl.DeleteTexture(_cloudWeather);
+        _cloudShape = _cloudDetail = _cloudWeather = 0;
     }
 
     public void DrawMesh(IMesh mesh, in Matrix4x4 model, in SurfaceParams surface)
@@ -352,6 +464,7 @@ public sealed unsafe class GLRenderer : IRenderer
         _unlitShader.Dispose();
         _gridShader.Dispose();
         _skyShader.Dispose();
+        DeleteCloudTextures();
         _postProcessor.Dispose();
         _shadowMaps.Dispose();
         _gl.DeleteVertexArray(_gridVao);

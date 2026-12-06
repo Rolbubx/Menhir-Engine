@@ -37,6 +37,13 @@ typedef struct {
     int has_previous_view_projection;
     mat4 previous_view_projection;
 
+    /* The sky's clouds: noise textures (built from the scene's seed) and the clock of the wind and the weather. */
+    GLuint cloud_shape, cloud_detail, cloud_weather;
+    int cloud_seed;
+    double cloud_last_seconds;
+    float cloud_time;
+    vec3 cloud_offset;
+
     struct mh_post_state *post;
 } mh_renderer;
 
@@ -266,7 +273,64 @@ static void mh_set_lighting(const mh_scene *scene, const mh_environment *env, co
     }
 }
 
-static void mh_draw_skybox(mh_renderer *r, const mh_scene *scene, const mh_environment *env, mat4 view_projection)
+/* Uploads the cloud settings of the sky shader (in use) and binds the noise textures, like GLRenderer.SetClouds. */
+static void mh_set_clouds(mh_renderer *r, const mh_scene *scene, const mh_environment *env, vec3 camera)
+{
+    /* Samplers of different types must never share a unit, even when the clouds are off (and the sky draws). */
+    mh_set_i("uCloudShape", MH_CLOUD_SHAPE_UNIT);
+    mh_set_i("uCloudDetail", MH_CLOUD_DETAIL_UNIT);
+    mh_set_i("uCloudWeather", MH_CLOUD_WEATHER_UNIT);
+    mh_set_i("uClouds", scene->clouds ? 1 : 0);
+    if (!scene->clouds)
+        return;
+
+    double now = glfwGetTime();
+    float delta = (float)fmin(now - r->cloud_last_seconds, 0.1); /* a long pause is not a jump */
+    r->cloud_last_seconds = now;
+    r->cloud_offset.x += scene->cloud_wind_direction.x * scene->cloud_wind_speed * delta;
+    r->cloud_offset.z += scene->cloud_wind_direction.y * scene->cloud_wind_speed * delta;
+    r->cloud_time += delta;
+
+    if (!r->cloud_shape || r->cloud_seed != scene->cloud_seed) {
+        GLuint old[3] = { r->cloud_shape, r->cloud_detail, r->cloud_weather };
+        if (old[0])
+            glDeleteTextures(3, old);
+        mh_cloud_build_textures(&r->cloud_shape, &r->cloud_detail, &r->cloud_weather, scene->cloud_seed);
+        r->cloud_seed = scene->cloud_seed;
+    }
+    glActiveTexture(GL_TEXTURE0 + MH_CLOUD_SHAPE_UNIT);
+    glBindTexture(GL_TEXTURE_3D, r->cloud_shape);
+    glActiveTexture(GL_TEXTURE0 + MH_CLOUD_DETAIL_UNIT);
+    glBindTexture(GL_TEXTURE_3D, r->cloud_detail);
+    glActiveTexture(GL_TEXTURE0 + MH_CLOUD_WEATHER_UNIT);
+    glBindTexture(GL_TEXTURE_2D, r->cloud_weather);
+    glActiveTexture(GL_TEXTURE0);
+
+    float thickness = fmaxf(scene->cloud_thickness, 1.0f);
+    mh_set_v3("uCameraPos", camera);
+    mh_set_f("uCloudMin", scene->cloud_altitude);
+    mh_set_f("uCloudMax", scene->cloud_altitude + thickness);
+    mh_set_f("uCloudCoverage", fminf(fmaxf(scene->cloud_coverage, 0.0f), 1.0f));
+    mh_set_f("uCloudDensity", fmaxf(scene->cloud_density, 0.0f));
+    mh_set_f("uCloudShapeScale", 1.0f / fmaxf(scene->cloud_size, 1.0f));
+    mh_set_f("uCloudDetailTiling", 6.0f);
+    mh_set_f("uCloudDetailStrength", fminf(fmaxf(scene->cloud_detail, 0.0f), 0.95f));
+    mh_set_v3("uCloudOffset", r->cloud_offset);
+    mh_set_i("uCloudSteps", 32);
+    mh_set_i("uCloudLightSteps", 5);
+    mh_set_f("uCloudSunIntensity", fmaxf(scene->cloud_sun_intensity, 0.0f));
+    mh_set_v3("uCloudAmbient", v3_scale(scene->ambient_top, fmaxf(scene->cloud_ambient_intensity, 0.0f)));
+    mh_set_f("uCloudAnisotropy", fminf(fmaxf(scene->cloud_anisotropy, 0.0f), 0.95f));
+    mh_set_f("uCloudMaxDistance", 50000.0f);
+    mh_set_f("uCloudHaze", 2e-5f);
+    mh_set_f("uCloudTime", r->cloud_time);
+    mh_set_f("uCloudEvolution", fmaxf(scene->cloud_evolution, 0.0f));
+    mh_set_f("uCloudWeatherScale", 1.0f / 40000.0f);
+    mh_set_f("uCloudVariation", fminf(fmaxf(scene->cloud_variation, 0.0f), 1.0f));
+}
+
+static void mh_draw_skybox(mh_renderer *r, const mh_scene *scene, const mh_environment *env, mat4 view_projection,
+                           vec3 camera)
 {
     /* At the far plane, behind everything, without writing depth. */
     mat4 inverse;
@@ -285,6 +349,7 @@ static void mh_draw_skybox(mh_renderer *r, const mh_scene *scene, const mh_envir
     mh_set_v3("uSkyTintGamma", scene->sky_tint_gamma);
     mh_set_v3("uGroundColor", scene->ground_color);
     mh_set_f("uExposure", scene->exposure);
+    mh_set_clouds(r, scene, env, camera);
     glBindVertexArray(r->empty_vao);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glDepthFunc(GL_LESS);
@@ -380,7 +445,7 @@ static void mh_render_frame(mh_renderer *r, const mh_game *game, const mh_world 
 
     mat4 view_projection = m4_mul(view->view, view->projection);
     if (view->clear_flags == MH_CLEAR_SKYBOX)
-        mh_draw_skybox(r, scene, &env, view_projection);
+        mh_draw_skybox(r, scene, &env, view_projection, view->position);
 
     glEnable(GL_CULL_FACE);
     glCullFace(GL_BACK);

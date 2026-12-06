@@ -21,6 +21,9 @@ public sealed class EditorPreferences
     /// <summary>Panel title → is the panel open.</summary>
     public Dictionary<string, bool> OpenPanels { get; set; } = new();
 
+    /// <summary>The MCP server (Window > MCP Server) starts with the editor.</summary>
+    public bool McpEnabled { get; set; }
+
     /// <summary>Project panel shows icons (true) or a list.</summary>
     public bool ProjectGridView { get; set; } = true;
 

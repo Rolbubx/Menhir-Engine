@@ -51,6 +51,8 @@ Use **Window → Reset Layout** to restore the default layout.
 
 Run the unit tests with `dotnet test`.
 
+An AI client can drive the editor through its MCP server (**Window → MCP Server**): [Docs/Mcp.md](Docs/Mcp.md).
+
 ### Projects and scenes
 
 A project is a folder with `Assets/` (committed, with the `.meta` files), `ProjectSettings/`

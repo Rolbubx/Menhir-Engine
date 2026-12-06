@@ -18,6 +18,9 @@ public sealed class BuildRunner
 
     public bool IsBuilding => _task is { IsCompleted: false };
 
+    /// <summary>How the last build ended (null before the first one): whether it worked, and its executable or why not.</summary>
+    public (bool Success, string Message)? LastOutcome { get; private set; }
+
     /// <summary>Builds the project (the open scene with its unsaved changes); <paramref name="run"/> starts the game after.</summary>
     public void Start(bool run)
     {
@@ -35,6 +38,7 @@ public sealed class BuildRunner
         string? scenePath = _context.ActiveScenePath;
         string sceneJson = SceneSerializer.Serialize(_context.ActiveScene);
         Log.Info($"Building {project.Name}...");
+        LastOutcome = null;
         _task = Task.Run(() =>
         {
             var timer = Stopwatch.StartNew();
@@ -44,16 +48,20 @@ public sealed class BuildRunner
                 foreach (string warning in result.Warnings)
                     Log.Warning($"Build: {warning}");
                 Log.Info($"Built {result.Executable} in {timer.Elapsed.TotalSeconds:0.0} s");
+                LastOutcome = (true, $"Built {result.Executable} in {timer.Elapsed.TotalSeconds:0.0} s" +
+                                     (result.Warnings.Count > 0 ? "\nWarnings:\n" + string.Join("\n", result.Warnings) : ""));
                 if (run)
                     Process.Start(new ProcessStartInfo(result.Executable) { WorkingDirectory = result.Directory })?.Dispose();
             }
             catch (BuildException e)
             {
                 Log.Error($"Build failed: {e.Message}");
+                LastOutcome = (false, $"Build failed: {e.Message}");
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
             {
                 Log.Error($"Build failed: {e.Message}", e);
+                LastOutcome = (false, $"Build failed: {e.Message}");
             }
         });
     }

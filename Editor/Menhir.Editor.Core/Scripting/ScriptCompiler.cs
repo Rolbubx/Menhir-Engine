@@ -62,12 +62,13 @@ public static partial class ScriptCompiler
     /// (see <see cref="ScriptTransform"/>, written to <paramref name="generatedDirectory"/>), the others as
     /// they are. Errors in the simple syntax are in the diagnostics.
     /// </summary>
-    public static (List<string> Files, List<ScriptDiagnostic> Diagnostics) PrepareSources(Project project, string generatedDirectory)
+    public static (List<string> Files, List<ScriptDiagnostic> Diagnostics) PrepareSources(Project project, string generatedDirectory,
+        IEnumerable<string>? extraScripts = null)
     {
         var files = new List<string>();
         var diagnostics = new List<ScriptDiagnostic>();
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (string file in ScriptFiles(project))
+        foreach (string file in ScriptFiles(project).Concat(extraScripts ?? []))
         {
             string display = Path.GetRelativePath(project.RootPath, file).Replace('\\', '/');
             string source = File.ReadAllText(file);
@@ -146,12 +147,13 @@ public static partial class ScriptCompiler
     /// </summary>
     /// <param name="engineDirectory">The repository's Engine/ folder.</param>
     /// <param name="noAudio">Without miniaudio (sounds do nothing), for tests.</param>
-    public static ScriptCompileResult CompileLibrary(Project project, string engineDirectory, string library, bool noAudio = false)
+    public static ScriptCompileResult CompileLibrary(Project project, string engineDirectory, string library, bool noAudio = false,
+        IEnumerable<string>? extraScripts = null)
     {
         string compiler = Build.Toolchain.ResolveCompiler(project.Settings.Build.Compiler);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(library))!);
         (List<string> scripts, List<ScriptDiagnostic> prepared) =
-            PrepareSources(project, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(library))!, "Generated"));
+            PrepareSources(project, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(library))!, "Generated"), extraScripts);
         if (prepared.Any(d => d.IsError))
             return new ScriptCompileResult(false, null, prepared, "");
 

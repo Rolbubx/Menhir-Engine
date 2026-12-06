@@ -30,10 +30,13 @@ public sealed class ConsolePanel : EditorPanel
     private float _lastListHeight;
     private float _detailsHeight = 110f;
 
-    public ConsolePanel(EditorLog log, LogFilter filter)
+    private readonly Playing.CommandBar? _commandBar;
+
+    public ConsolePanel(EditorLog log, LogFilter filter, Playing.CommandBar? commandBar = null)
     {
         _log = log;
         _filter = filter;
+        _commandBar = commandBar;
     }
 
     public override string Title => "Console";
@@ -53,13 +56,35 @@ public sealed class ConsolePanel : EditorPanel
         DrawToolbar();
         ImGui.Separator();
 
-        float available = ImGui.GetContentRegionAvail().Y;
+        float barHeight = _commandBar == null ? 0f : ImGui.GetFrameHeightWithSpacing() + 2f;
+        float available = ImGui.GetContentRegionAvail().Y - barHeight;
         _detailsHeight = Math.Clamp(_detailsHeight, MinPaneHeight, Math.Max(MinPaneHeight, available - MinPaneHeight - SplitterThickness));
         float listHeight = Math.Max(MinPaneHeight, available - _detailsHeight - SplitterThickness);
 
         DrawList(listHeight);
         DrawSplitter();
         DrawDetails();
+        DrawCommandBar();
+    }
+
+    /// <summary>The command bar: C statements run at once (see Runtime/CommandRunner.cs).</summary>
+    private void DrawCommandBar()
+    {
+        if (_commandBar == null)
+            return;
+        ImGui.Dummy(new Vector2(0, 2));
+        float run = ImGui.CalcTextSize("Run").X + ImGui.GetStyle().FramePadding.X * 2 + 8;
+        ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - run - ImGui.GetStyle().ItemSpacing.X);
+        string text = _commandBar.Text;
+        bool enter = ImGui.InputTextWithHint("##commandbar", "Command bar: C statements, e.g. MH_LOG(\"hi\");  (Enter runs them)", ref text, 4096,
+            ImGuiInputTextFlags.EnterReturnsTrue);
+        _commandBar.Text = text;
+        ImGui.SameLine();
+        ImGui.BeginDisabled(_commandBar.IsRunning);
+        bool clicked = ImGui.Button("Run", new Vector2(run, 0));
+        ImGui.EndDisabled();
+        if ((enter || clicked) && !_commandBar.IsRunning)
+            _ = _commandBar.RunAsync(text);
     }
 
     private void RebuildRowsIfNeeded()

@@ -38,6 +38,21 @@ public sealed class ScriptManager : IDisposable
     /// <summary>The last compilation failed: Play mode waits until the errors are fixed.</summary>
     public bool HasErrors { get; private set; }
 
+    /// <summary>How many compilations have finished (so a caller can tell its own is done).</summary>
+    public int CompletedCompiles { get; private set; }
+
+    /// <summary>The compiler's messages (errors and warnings) of the last compilation.</summary>
+    public IReadOnlyList<ScriptDiagnostic> LastDiagnostics { get; private set; } = [];
+
+    /// <summary>Compiles now, even when no script changed (the MCP compile tool). Does nothing while compiling.</summary>
+    public void CompileNow()
+    {
+        if (_task != null)
+            return;
+        _compiledChange = null;
+        CompileIfChanged();
+    }
+
     /// <summary>Raised on the UI thread when <see cref="Current"/> changes.</summary>
     public event Action? Reloaded;
 
@@ -73,6 +88,8 @@ public sealed class ScriptManager : IDisposable
             {
                 Log.Error("Could not compile the scripts.", e.GetBaseException());
                 HasErrors = true;
+                LastDiagnostics = [new ScriptDiagnostic("", 0, 0, "Could not compile the scripts: " + e.GetBaseException().Message, true)];
+                CompletedCompiles++;
             }
             else
                 Report(task.Result);
@@ -98,6 +115,8 @@ public sealed class ScriptManager : IDisposable
             Log.Error("Cannot compile the scripts: the engine's Engine/ folder was not found next to the editor.");
             _compiledChange = change;
             HasErrors = true;
+            LastDiagnostics = [new ScriptDiagnostic("", 0, 0, "The engine's Engine/ folder was not found next to the editor.", true)];
+            CompletedCompiles++;
             return;
         }
 
@@ -126,6 +145,8 @@ public sealed class ScriptManager : IDisposable
     private void Report((ScriptCompileResult Result, CompiledScripts? Scripts, string? LoadError) outcome)
     {
         _compiledChange = _compilingChange;
+        LastDiagnostics = outcome.Result.Diagnostics;
+        CompletedCompiles++;
         foreach (ScriptDiagnostic diagnostic in outcome.Result.Diagnostics)
         {
             if (diagnostic.IsError)

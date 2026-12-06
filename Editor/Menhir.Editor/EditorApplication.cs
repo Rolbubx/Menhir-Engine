@@ -6,6 +6,7 @@ using Menhir.Editor.Rendering;
 using Menhir.Editor.Rendering.OpenGL;
 using Menhir.Editor.Assets;
 using Menhir.Editor.Building;
+using Menhir.Editor.Mcp;
 using Menhir.Editor.Playing;
 using Menhir.Editor.Scripting;
 using Menhir.Editor.Commands;
@@ -36,6 +37,10 @@ public sealed class EditorApplication : IDisposable
     private readonly UnsavedChangesDialog _unsavedChangesDialog = new();
     private readonly UpdateDialog _updateDialog;
     private readonly ProjectSetup _setup = new();
+    private readonly UiDispatcher _ui = new();
+    private readonly CommandBar _commandBar;
+    private readonly EditorMcpService _mcp;
+    private readonly List<TaskCompletionSource<byte[]>> _screenshotRequests = [];
     private readonly SaveSceneDialog _saveSceneDialog;
     private readonly ProjectHub _hub;
     private readonly BuildRunner _build;
@@ -72,10 +77,14 @@ public sealed class EditorApplication : IDisposable
         _saveSceneDialog = new SaveSceneDialog(_context);
         _updateDialog = new UpdateDialog(ConfirmDiscardChanges, RunUpdate);
         _build = new BuildRunner(_context);
+        _commandBar = new CommandBar(_context, _ui);
         _play = new PlayMode(_context, _scripts);
+        _mcp = new EditorMcpService(() => new EditorMcpTools(_context, _scripts, _play, _build, _commandBar, _ui, RequestScreenshot).All());
         _statusBar = new StatusBar(Log.Messages, ShowConsole);
         _hub = new ProjectHub(_preferences, OpenProject, ProjectLocator.FindSample());
         OpenStartupProject(args);
+        if (_preferences.McpEnabled || args.Contains("--mcp"))
+            _mcp.Start();
 
         if (_preferences.LayoutVersion != EditorDockspace.LayoutVersion)
         {
@@ -200,7 +209,7 @@ public sealed class EditorApplication : IDisposable
             new HierarchyPanel(_context),
             new InspectorPanel(_context, _scripts),
             new ProjectPanel(_context, OpenSceneAsset) { GridView = _preferences.ProjectGridView },
-            new ConsolePanel(Log.Messages, _preferences.ConsoleFilter),
+            new ConsolePanel(Log.Messages, _preferences.ConsoleFilter, _commandBar),
             new ProjectSettingsPanel(_context),
         ];
         foreach (EditorPanel panel in _panels)
@@ -285,9 +294,13 @@ public sealed class EditorApplication : IDisposable
 
     private void OnRender(double deltaTime)
     {
+        // Work asked for by the MCP server's threads.
+        _ui.Drain();
         _imgui!.Update((float)deltaTime);
 
-        _gl!.ClearColor(0.08f, 0.08f, 0.08f, 1f);
+        // The window can be bigger than the size the context was made with (it starts maximized, for example).
+        _gl!.Viewport(_window.FramebufferSize);
+        _gl.ClearColor(0.08f, 0.08f, 0.08f, 1f);
         _gl.Clear(ClearBufferMask.ColorBufferBit);
 
         // Without a project, the hub fills the window.
@@ -331,9 +344,57 @@ public sealed class EditorApplication : IDisposable
         FinishFrame();
     }
 
+    /// <summary>A PNG of the editor window, taken at the end of the next frame (for the MCP screenshot tool).</summary>
+    private Task<byte[]> RequestScreenshot()
+    {
+        var request = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_screenshotRequests)
+            _screenshotRequests.Add(request);
+        return request.Task;
+    }
+
+    /// <summary>Called once the frame is drawn into the window's back buffer, before it is shown.</summary>
+    private unsafe void CompleteScreenshots()
+    {
+        TaskCompletionSource<byte[]>[] requests;
+        lock (_screenshotRequests)
+        {
+            if (_screenshotRequests.Count == 0)
+                return;
+            requests = [.. _screenshotRequests];
+            _screenshotRequests.Clear();
+        }
+
+        try
+        {
+            Vector2D<int> size = _window.FramebufferSize;
+            if (size.X <= 0 || size.Y <= 0)
+                throw new InvalidOperationException("The editor window has no size (is it minimized?).");
+            var pixels = new byte[size.X * size.Y * 4];
+            _gl!.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+            _gl.ReadBuffer(ReadBufferMode.Back);
+            _gl.PixelStore(PixelStoreParameter.PackAlignment, 1);
+            fixed (byte* p = pixels)
+                _gl.ReadPixels(0, 0, (uint)size.X, (uint)size.Y, PixelFormat.Rgba, PixelType.UnsignedByte, p);
+            for (int i = 3; i < pixels.Length; i += 4)
+                pixels[i] = 255;
+            byte[] top = Imaging.PngWriter.FlipVertically(size.X, size.Y, pixels);
+            (int width, int height, byte[] scaled) = Imaging.PngWriter.Downscale(size.X, size.Y, top, maxWidth: 1280);
+            byte[] png = Imaging.PngWriter.Encode(width, height, scaled);
+            foreach (TaskCompletionSource<byte[]> request in requests)
+                request.SetResult(png);
+        }
+        catch (Exception e)
+        {
+            foreach (TaskCompletionSource<byte[]> request in requests)
+                request.SetException(e);
+        }
+    }
+
     private void FinishFrame()
     {
         _imgui!.Render();
+        CompleteScreenshots();
 
         // A project was just opened from the hub: load the layout between two frames.
         if (_context.Project != null && !_layoutEnabled && !_setup.IsRunning)
@@ -391,6 +452,16 @@ public sealed class EditorApplication : IDisposable
                 bool open = panel.IsOpen;
                 if (ImGui.MenuItem($"{panel.Icon}  {panel.Title}", null, ref open))
                     panel.IsOpen = open;
+            }
+            ImGui.Separator();
+            bool mcp = _mcp.IsRunning;
+            if (ImGui.MenuItem("MCP Server (lets an AI client drive the editor)", null, ref mcp))
+            {
+                _preferences.McpEnabled = mcp;
+                if (mcp)
+                    _mcp.Start();
+                else
+                    _mcp.Stop();
             }
             ImGui.Separator();
             if (ImGui.MenuItem("Reset Layout"))
@@ -573,6 +644,7 @@ public sealed class EditorApplication : IDisposable
 
         // GPU resources and the ImGui context (whose destruction writes layout.ini)
         // must go while the GL context is still alive.
+        _mcp.Dispose();
         _play.Dispose();
         foreach (IDisposable disposable in _panels.OfType<IDisposable>())
             disposable.Dispose();

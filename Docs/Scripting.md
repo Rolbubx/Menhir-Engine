@@ -46,8 +46,8 @@ MH_ON_COLLISION_ENTER(other) {
 
 The same code runs in two places:
 
-- **Play mode**: the editor compiles the scripts into a shared library (`Cache/Scripts/GameScripts.so`,
-  `.dll` on Windows) and loads a fresh copy of it at each Play. The scripts run inside the editor, so a
+- **Play mode**: the editor compiles the scripts into a shared library (`lib/compiled_scripts/GameScripts.so`, `.dll` on Windows; each script is kept compiled next to it,
+  so only what changed is compiled again) and loads a fresh copy of it at each Play. The scripts run inside the editor, so a
   crash in a script (a bad pointer) closes the editor.
 - **The built game**: File → Build compiles them with the player.
 

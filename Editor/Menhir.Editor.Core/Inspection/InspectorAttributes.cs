@@ -45,6 +45,10 @@ public sealed class TextureAssetAttribute : Attribute;
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class ModelAssetAttribute : Attribute;
 
+/// <summary>A <c>Guid?</c> property holding the GUID of a Menhir shader asset (.mshader), picked from the project's shaders.</summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class ShaderAssetAttribute : Attribute;
+
 /// <summary>Short help shown when hovering the property's label.</summary>
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class TooltipAttribute(string text) : Attribute

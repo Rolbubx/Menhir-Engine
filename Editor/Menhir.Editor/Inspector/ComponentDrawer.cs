@@ -8,6 +8,7 @@ using Menhir.Editor.Mathematics;
 using Menhir.Editor.PostProcessing;
 using Menhir.Editor.Projects;
 using Menhir.Editor.Scenes;
+using Menhir.Editor.Shading;
 using Menhir.Editor.UI;
 
 namespace Menhir.Editor.Inspector;
@@ -67,7 +68,86 @@ public static class ComponentDrawer
             ImGui.PopID();
         }
 
+        if (target is MeshRenderer { Shader: { } shaderGuid } meshRenderer && assets != null)
+            DrawShaderParams(meshRenderer, shaderGuid, set, assets);
+
         PropertyTable.End();
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AssetDatabase, ShaderCatalog> ShaderCatalogs = new();
+
+    /// <summary>The params of the Mesh Renderer's Menhir shader (its <c>param</c> lines), under the other properties.</summary>
+    private static void DrawShaderParams(MeshRenderer renderer, Guid shaderGuid, Action<PropertyInfo, object?> set, AssetDatabase assets)
+    {
+        ShaderCatalog catalog = ShaderCatalogs.GetValue(assets, db => new ShaderCatalog(guid =>
+            db.FindByGuid(guid) is { IsFolder: false } entry ? db.ToAbsolutePath(entry.Path) : null));
+        ShaderDefinition? shader = catalog.Get(shaderGuid, out string? error, out _);
+        if (shader == null)
+        {
+            PropertyTable.Row("Shader Error");
+            ImGui.TextColored(new Vector4(1f, 0.45f, 0.4f, 1f), error ?? "unknown error");
+            return;
+        }
+
+        PropertyInfo storage = typeof(MeshRenderer).GetProperty(nameof(MeshRenderer.ShaderParams))!;
+        foreach (ShaderParam param in shader.Params)
+        {
+            PropertyTable.Row(InspectableProperties.NicifyName(param.Name));
+            ImGui.PushID("shader." + param.Name);
+            Vector4 value = renderer.ShaderParams.TryGetValue(param.Name, out Vector4 own) ? own : param.Default;
+            if (DrawShaderParam(param, ref value))
+                set(storage, new Dictionary<string, Vector4>(renderer.ShaderParams) { [param.Name] = value });
+            ImGui.PopID();
+        }
+    }
+
+    private static bool DrawShaderParam(ShaderParam param, ref Vector4 value)
+    {
+        switch (param.Type)
+        {
+            case ShaderParamType.Float:
+                float f = value.X;
+                bool changed = param.HasRange
+                    ? ImGui.SliderFloat("##value", ref f, param.Min, param.Max, "%.3f", ImGuiSliderFlags.AlwaysClamp)
+                    : ImGui.DragFloat("##value", ref f, DragSpeed(f));
+                value = new Vector4(f, 0, 0, 0);
+                return changed;
+
+            case ShaderParamType.Bool:
+                bool b = value.X > 0.5f;
+                if (!ImGui.Checkbox("##value", ref b))
+                    return false;
+                value = new Vector4(b ? 1f : 0f, 0, 0, 0);
+                return true;
+
+            case ShaderParamType.Vec2:
+                var v2 = new Vector2(value.X, value.Y);
+                if (!PropertyTable.Vector("##value", ref v2, 0.01f))
+                    return false;
+                value = new Vector4(v2, 0, 0);
+                return true;
+
+            case ShaderParamType.Vec3:
+                var v3 = new Vector3(value.X, value.Y, value.Z);
+                if (!PropertyTable.Vector("##value", ref v3, 0.01f))
+                    return false;
+                value = new Vector4(v3, 0);
+                return true;
+
+            case ShaderParamType.Color:
+                Vector4 shown = ColorSpace.LinearToGamma(value);
+                if (!ColorField(ref shown, alpha: true))
+                    return false;
+                value = ColorSpace.GammaToLinear(shown);
+                return true;
+
+            default:
+                Vector4 v4 = value;
+                if (!PropertyTable.Vector("##value", ref v4, 0.01f))
+                    return false;
+                value = v4;
+                return true;
+        }
     }
 
     /// <summary>Draws the widget for one value. Returns true with the new value when it was edited.</summary>
@@ -152,6 +232,9 @@ public static class ComponentDrawer
 
             case Guid or null when property.PropertyType == typeof(Guid?) && property.GetCustomAttribute<ModelAssetAttribute>() != null:
                 return AssetField((Guid?)value, assets, AssetImporters.Model, Icons.Model, out newValue);
+
+            case Guid or null when property.PropertyType == typeof(Guid?) && property.GetCustomAttribute<ShaderAssetAttribute>() != null:
+                return AssetField((Guid?)value, assets, AssetImporters.Shader, Icons.Script, out newValue);
 
             default:
                 ImGui.TextDisabled($"({property.PropertyType.Name} not supported yet)");

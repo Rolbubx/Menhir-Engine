@@ -34,6 +34,7 @@ public static class Shaders
         uniform vec4 uBaseColor;
         uniform float uMetallic;
         uniform float uSmoothness;
+        uniform float uTime;
 
         uniform vec3 uCameraPosition;
         uniform vec3 uToSun;
@@ -68,6 +69,10 @@ public static class Shaders
         uniform vec2 uLightShadowParams[8]; // strength, filter taps
 
         out vec4 fragColor;
+
+        // Menhir shaders (.mshader, see ShaderCompiler): their parameters, functions and Surface_N
+        // functions are spliced in here when the game is built; without any, this stays a comment.
+        //@MSL_DECLARATIONS
 
         struct Brdf
         {
@@ -167,17 +172,24 @@ public static class Shaders
             if (!gl_FrontFacing)
                 n = -n;
             vec3 v = normalize(uCameraPosition - vWorldPosition);
-            vec3 albedo = uBaseColor.rgb;
 
-            float oneMinusReflectivity = 0.96 * (1.0 - uMetallic);
-            float perceptualRoughness = 1.0 - uSmoothness;
+            // The surface: Mesh Renderer values, which a Menhir shader may change.
+            vec3 albedo = uBaseColor.rgb;
+            float alpha = uBaseColor.a;
+            float metallic = uMetallic;
+            float smoothness = uSmoothness;
+            vec3 emission = vec3(0.0);
+            //@MSL_SURFACE
+
+            float oneMinusReflectivity = 0.96 * (1.0 - metallic);
+            float perceptualRoughness = 1.0 - smoothness;
             float roughness = max(perceptualRoughness * perceptualRoughness, 0.0078125);
             Brdf brdf;
             brdf.diffuse = albedo * oneMinusReflectivity;
-            brdf.specular = mix(vec3(0.04), albedo, uMetallic);
+            brdf.specular = mix(vec3(0.04), albedo, metallic);
             brdf.roughness2 = roughness * roughness;
             brdf.normalizationTerm = roughness * 4.0 + 2.0;
-            brdf.grazingTerm = clamp(uSmoothness + (1.0 - oneMinusReflectivity), 0.0, 1.0);
+            brdf.grazingTerm = clamp(smoothness + (1.0 - oneMinusReflectivity), 0.0, 1.0);
             brdf.roughness2MinusOne = brdf.roughness2 - 1.0;
 
             // Indirect light: the sky's gradient for diffuse, and in the reflected direction for specular.
@@ -214,7 +226,7 @@ public static class Shaders
                 color += DirectLight(brdf, n, v, l, uLightColor[i].rgb * attenuation * nli);
             }
 
-            fragColor = vec4(color, uBaseColor.a);
+            fragColor = vec4(color + emission, alpha);
         }
         """;
 

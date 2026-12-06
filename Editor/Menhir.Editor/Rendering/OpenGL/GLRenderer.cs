@@ -21,7 +21,10 @@ public sealed unsafe class GLRenderer : IRenderer
     }
 
     private readonly GL _gl;
-    private readonly GLShaderProgram _meshShader;
+    private GLShaderProgram _meshShader;
+    // Mesh programs by fragment source: the viewport and the game view may bundle different Menhir shaders.
+    private readonly Dictionary<string, GLShaderProgram> _meshPrograms = new();
+    private const int MaxMeshPrograms = 6;
     private readonly GLShaderProgram _unlitShader;
     private readonly GLShaderProgram _gridShader;
     private readonly GLShaderProgram _skyShader;
@@ -68,6 +71,7 @@ public sealed unsafe class GLRenderer : IRenderer
     {
         _gl = gl;
         _meshShader = new GLShaderProgram(gl, Shaders.MeshVertex, Shaders.MeshFragment);
+        _meshPrograms[Shaders.MeshFragment] = _meshShader;
         _unlitShader = new GLShaderProgram(gl, Shaders.MeshVertex, Shaders.UnlitFragment);
         _gridShader = new GLShaderProgram(gl, Shaders.GridVertex, Shaders.GridFragment);
         _skyShader = new GLShaderProgram(gl, SkyShaders.Vertex, SkyShaders.Fragment);
@@ -84,6 +88,29 @@ public sealed unsafe class GLRenderer : IRenderer
         gl.VertexAttribPointer(0, 2, VertexAttribPointerType.Float, false, 2 * sizeof(float), (void*)0);
         gl.BindVertexArray(0);
         _emptyVao = gl.GenVertexArray();
+    }
+
+    public void SetMeshShader(string? fragment)
+    {
+        if (_phase != Phase.None)
+            throw new InvalidOperationException("Set the mesh shader before BeginFrame.");
+        fragment ??= Shaders.MeshFragment;
+        if (!_meshPrograms.TryGetValue(fragment, out GLShaderProgram? program))
+        {
+            program = new GLShaderProgram(_gl, Shaders.MeshVertex, fragment);
+            if (_meshPrograms.Count >= MaxMeshPrograms)
+            {
+                foreach ((string source, GLShaderProgram old) in _meshPrograms.ToArray())
+                {
+                    if (source == Shaders.MeshFragment || old == _meshShader)
+                        continue;
+                    old.Dispose();
+                    _meshPrograms.Remove(source);
+                }
+            }
+            _meshPrograms[fragment] = program;
+        }
+        _meshShader = program;
     }
 
     public IRenderTarget CreateRenderTarget(int width, int height) => new GLRenderTarget(_gl, width, height);
@@ -393,7 +420,23 @@ public sealed unsafe class GLRenderer : IRenderer
         _meshShader.Set("uMetallic", surface.Metallic);
         _meshShader.Set("uSmoothness", surface.Smoothness);
         _meshShader.Set("uReceiveShadows", surface.ReceiveShadows ? 1 : 0);
+        _meshShader.Set("uTime", (float)_cloudClock.Elapsed.TotalSeconds);
+        _meshShader.Set("uShader", surface.Shader);
+        if (surface.Shader != 0 && surface.ShaderParams is { } shaderParams)
+            _meshShader.Set("uParam", shaderParams.AsSpan());
+
+        if (surface.Transparent)
+        {
+            _gl.Enable(EnableCap.Blend);
+            _gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
+            _gl.DepthMask(false);
+        }
         ((GLMesh)mesh).Draw();
+        if (surface.Transparent)
+        {
+            _gl.DepthMask(true);
+            _gl.Disable(EnableCap.Blend);
+        }
     }
 
     public void PostProcess(PostProcessStack stack, ITexture? colorLookup)
@@ -484,7 +527,9 @@ public sealed unsafe class GLRenderer : IRenderer
 
     public void Dispose()
     {
-        _meshShader.Dispose();
+        foreach (GLShaderProgram program in _meshPrograms.Values)
+            program.Dispose();
+        _meshPrograms.Clear();
         _unlitShader.Dispose();
         _gridShader.Dispose();
         _skyShader.Dispose();

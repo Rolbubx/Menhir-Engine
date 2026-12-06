@@ -32,6 +32,13 @@ public interface IRenderer : IDisposable
     void RenderShadows(SceneEnvironment environment, MainLightShadows? main, AdditionalLightShadows? additional,
         IReadOnlyList<MeshDraw> casters);
 
+    /// <summary>
+    /// Selects the mesh fragment shader the next frame draws with: the one built by
+    /// <c>ShaderCompiler.Bundle</c> from the scene's Menhir shaders, or null for the default surface.
+    /// Call it before <see cref="BeginFrame"/>. Throws <see cref="InvalidOperationException"/> when it does not compile.
+    /// </summary>
+    void SetMeshShader(string? fragment);
+
     /// <summary>Binds <paramref name="target"/>'s HDR buffer and clears it to <paramref name="clearColor"/> (linear).</summary>
     void BeginFrame(IRenderTarget target, in ViewParams view, SceneEnvironment environment, Vector3 clearColor);
 
@@ -79,7 +86,11 @@ public interface ITexture : IDisposable
 }
 
 /// <summary>Material values of a mesh, like URP's Lit (linear base color).</summary>
-public readonly record struct SurfaceParams(Vector4 BaseColor, float Metallic, float Smoothness, bool ReceiveShadows = true);
+/// <param name="Shader">The Menhir shader (1-based, as bundled by <c>SetMeshShader</c>), or 0 for the default surface.</param>
+/// <param name="ShaderParams">The shader's param values by slot.</param>
+/// <param name="Transparent">Alpha blended: drawn after the opaque meshes, without writing depth.</param>
+public readonly record struct SurfaceParams(Vector4 BaseColor, float Metallic, float Smoothness, bool ReceiveShadows = true,
+    int Shader = 0, Vector4[]? ShaderParams = null, bool Transparent = false);
 
 /// <summary>A mesh to draw (or to cast shadows) with its world matrix.</summary>
 public readonly record struct MeshDraw(IMesh Mesh, Matrix4x4 Model, SurfaceParams Surface);

@@ -1,0 +1,69 @@
+namespace Menhir.Editor.Shading;
+
+/// <summary>The shaders every new project starts with (Assets/Shaders), also the starting point to write your own.</summary>
+public static class BuiltInShaders
+{
+    public const string StandardFile = "Standard.mshader";
+    public const string TransparentFile = "Transparent.mshader";
+    public const string GlowFile = "Glow.mshader";
+
+    /// <summary>The Mesh Renderer's own look, with a tint and an emission on top.</summary>
+    public const string Standard = """
+        // Menhir shader: the Mesh Renderer's lit surface, plus a tint and an emissive color.
+        shader "Menhir/Standard"
+        mode opaque
+
+        param color Tint = 1 1 1 1
+        param color Emission = 0 0 0 1
+        param float EmissionStrength = 1 range 0 10
+
+        surface {
+            albedo = albedo * Tint.rgb;
+            emission = Emission.rgb * EmissionStrength;
+        }
+        """;
+
+    /// <summary>Alpha blended: Opacity fades the object out (1 solid, 0 invisible).</summary>
+    public const string Transparent = """
+        // Menhir shader: an object that fades with Opacity.
+        // Transparent objects are drawn after the opaque ones, far to near, and do not cast shadows.
+        shader "Menhir/Transparent"
+        mode transparent
+
+        param float Opacity = 0.5 range 0 1
+        param color Tint = 1 1 1 1
+
+        surface {
+            albedo = albedo * Tint.rgb;
+            alpha = alpha * Tint.a * Opacity;
+        }
+        """;
+
+    /// <summary>Shows what the inputs are for: a pulsing rim light from the view angle and the clock.</summary>
+    public const string Glow = """
+        // Menhir shader: a pulsing rim light.
+        // Inputs (read only): worldPos, normal, viewDir, time. Outputs: albedo, alpha, metallic, smoothness, emission.
+        shader "Menhir/Glow"
+        mode opaque
+
+        param color GlowColor = 0.2 0.6 1 1
+        param float Power = 3 range 0.5 8
+        param float PulseSpeed = 2 range 0 10
+
+        functions {
+            float Pulse(float t) { return 0.6 + 0.4 * sin(t); }
+        }
+
+        surface {
+            float rim = pow(1.0 - clamp(dot(normalize(normal), normalize(viewDir)), 0.0, 1.0), Power);
+            emission = GlowColor.rgb * rim * Pulse(time * PulseSpeed);
+        }
+        """;
+
+    public static IEnumerable<(string File, string Source)> All =>
+    [
+        (StandardFile, Standard),
+        (TransparentFile, Transparent),
+        (GlowFile, Glow),
+    ];
+}

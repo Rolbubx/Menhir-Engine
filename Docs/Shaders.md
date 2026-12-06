@@ -1,0 +1,61 @@
+# Menhir shaders (`.mshader`)
+
+A small GLSL-like language for the **surface** of an object: what color it is, how shiny, how transparent, what it
+glows with. Lighting, shadows and the sky stay the engine's job; a shader only changes the surface the lighting
+works on.
+
+New projects start with three shaders in `Assets/Shaders`: `Standard` (tint + emission), `Transparent` (**Opacity**,
+tint) and `Glow` (a pulsing rim light, showing the inputs). Pick one in a Mesh Renderer's **Shader** field; its
+params show up under the other properties.
+
+```
+shader "Menhir/Transparent"          // optional, defaults to the file name
+mode transparent                     // opaque (default) | cutout [threshold] | transparent
+
+param float Opacity = 0.5 range 0 1  // float | vec2 | vec3 | vec4 | color | bool
+param color Tint = 1 1 1 1           // linear; a color may give just r g b
+
+functions {                          // optional helper functions, plain GLSL
+    float Pulse(float t) { return 0.6 + 0.4 * sin(t); }
+}
+
+surface {                            // plain GLSL, the body of the surface function
+    albedo = albedo * Tint.rgb;
+    alpha  = alpha * Tint.a * Opacity;
+}
+```
+
+## In the `surface` block
+
+| Name | Type | |
+|------|------|-|
+| `albedo` | `vec3` | base color, starts as the Mesh Renderer's Color |
+| `alpha` | `float` | opacity, starts as the Color's alpha (used by `transparent` and `cutout`) |
+| `metallic`, `smoothness` | `float` | start as the Mesh Renderer's values |
+| `emission` | `vec3` | light the surface gives off, starts at 0 |
+| `worldPos`, `normal`, `viewDir` | `vec3` | read-only: position, surface normal, direction to the camera (world space) |
+| `time` | `float` | read-only: seconds since the game started |
+| each `param` | its type | read-only, by its name (`bool` params are `bool`) |
+
+All of GLSL 3.30 works (`mix`, `pow`, `dot`, `if`, loops…); `return;` ends the surface early.
+
+## Modes
+
+- `opaque`: alpha is ignored.
+- `cutout [threshold]`: pixels with alpha below the threshold (0.5 by default) are dropped.
+- `transparent`: alpha blended. Drawn after the opaque objects, far to near, without writing depth, and they cast no shadows.
+
+## Params
+
+At most 16 per shader. `param <type> <Name> [= values] [range min max]`: `range` is for floats and gives the
+inspector a slider. A Mesh Renderer stores only the values that differ from the defaults (`ShaderParams`).
+
+## Compiling
+
+- **File → Build** parses every shader the built scenes use and compiles them into the game's mesh fragment
+  shader (one `Surface_N` function per shader, one program, so lighting and shadows work as for any object); the
+  result is the `SHDR` chunk of `GameData.binchunk` ([BinChunk.md](BinChunk.md)). A shader with an error (a
+  missing block, an unknown param type, a duplicated name…) fails the build with its file and line.
+- The editor does the same with the shaders of the open scenes. A shader that does not parse is logged once and its
+  objects use the default surface; the same if the graphics driver rejects the GLSL (its message is logged).
+- Errors inside the GLSL itself are reported by the graphics driver, in the editor's log, or when the game starts.

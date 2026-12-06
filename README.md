@@ -156,7 +156,12 @@ The viewport renders like URP: scenes are lit and drawn in HDR, then post-proces
   turn off **Cast Shadows** / **Receive Shadows**. Resolutions, distance, cascade splits, depth / normal
   bias and soft shadow quality are in **Edit → Project Settings** (saved in `ProjectSettings.json`).
 - **Mesh Renderer**: a built-in cube or an imported **Model**, with base color, metallic and smoothness,
-  shaded with URP Lit's BRDF.
+  shaded with URP Lit's BRDF. Its **Shader** field takes a **Menhir shader** (`.mshader`, see below).
+- **Menhir shaders** ([Docs/Shaders.md](Docs/Shaders.md)): a GLSL-like language for the surface of an object
+  (`param` lines such as `Opacity`, a `surface { }` block that sets `albedo`, `alpha`, `metallic`, `smoothness`,
+  `emission`; opaque, cutout or transparent modes). New projects get `Standard`, `Transparent` and `Glow` in
+  `Assets/Shaders`. **File → Build** compiles the shaders the game uses into its mesh shader (a shader with an
+  error fails the build, with its file and line); the editor does the same live.
 - **Models**: `.obj` and glTF 2.0 (`.gltf` with embedded or external buffers, `.glb`) files in `Assets/` are
   imported when used (and again when the file changes): all their meshes, placed by their nodes, become one
   mesh. Missing normals are generated, smoothing edges under 60° like Unity. Materials, UVs, skins and

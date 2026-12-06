@@ -22,6 +22,7 @@ public static class BinChunk
     public static readonly uint Scene = FourCC("SCNE");
     public static readonly uint Mesh = FourCC("MESH");
     public static readonly uint Texture = FourCC("TEXR");
+    public static readonly uint Shaders = FourCC("SHDR");
 
     public static uint FourCC(string code)
     {

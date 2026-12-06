@@ -20,7 +20,9 @@ project (git-ignored):
   and renders like the editor's viewport: shadow maps, procedural sky, lit meshes in HDR and the whole
   post-processing stack.
 - `GameData.binchunk`: the game's data in binary chunks (settings, scenes, meshes, textures), read when
-  needed. The format is in [Docs/BinChunk.md](../Docs/BinChunk.md).
+  needed. The format is in [Docs/BinChunk.md](../Docs/BinChunk.md). Menhir shaders (`.mshader`,
+  [Docs/Shaders.md](../Docs/Shaders.md)) are compiled at build time into one `SHDR` chunk: the mesh fragment shader
+  with all of them, which the player hands to the graphics driver when it starts.
 - The executable, compiled from `main.c` against GLFW (compiled once into the project's `Cache/Player/`);
   `main.c` is compiled with `MENHIR_SCRIPTS`, together with the project's scripts and the scripting runtime
   (`Scripting/src`, with miniaudio, compiled once into the user's cache) ([Docs/Scripting.md](../Docs/Scripting.md)).

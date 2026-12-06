@@ -12,6 +12,11 @@
 #define MH_CHUNK_SCENE MH_FOURCC('S', 'C', 'N', 'E')
 #define MH_CHUNK_MESH MH_FOURCC('M', 'E', 'S', 'H')
 #define MH_CHUNK_TEXTURE MH_FOURCC('T', 'E', 'X', 'R')
+#define MH_CHUNK_SHADERS MH_FOURCC('S', 'H', 'D', 'R')
+#define MH_MAX_SHADER_PARAMS 16
+
+/* ShaderMode in the editor's Shading/ShaderDefinition.cs. */
+enum { MH_SHADER_OPAQUE, MH_SHADER_CUTOUT, MH_SHADER_TRANSPARENT };
 
 #define MH_BOKEH_KERNEL 42
 #define MH_CURVE_SAMPLES 128
@@ -26,6 +31,11 @@ typedef struct {
     FILE *file;
     uint32_t count;
     mh_chunk_entry *entries;
+    /* The Menhir shaders (SHDR chunk, read by mh_load_shaders): the mesh fragment shader with all of them
+       compiled in, and each one's mode. NULL / 0 when the game has none. */
+    char *shader_fragment;
+    int shader_count;
+    int *shader_modes;
 } mh_data;
 
 typedef struct {
@@ -73,6 +83,10 @@ typedef struct {
     vec4 color;
     float metallic, smoothness;
     int cast_shadows, receive_shadows;
+    int shader; /* 1-based index of its Menhir shader, 0 for the default surface */
+    int transparent;
+    int param_count;
+    vec4 params[MH_MAX_SHADER_PARAMS];
 } mh_mesh_renderer;
 
 enum { MH_LIGHT_DIRECTIONAL, MH_LIGHT_POINT, MH_LIGHT_SPOT };

@@ -34,6 +34,18 @@ A type and id pair is unique. Unknown chunk types are ignored by readers.
 | `u32` axis count, then per axis | The Input Manager ([Input.md](Input.md)): `string` name, `u32` type (0 keys, 1 mouse, 2 joystick), `i32` negative, positive, alt negative, alt positive button codes (−1: none; GLFW key codes, 1000 + mouse button, 2000 + gamepad button), `f32` gravity, dead, sensitivity, `bool` snap, `bool` invert, `u32` axis |
 | `string` × scene count | Scene names, by index (`SceneManager.LoadScene(name)`) |
 
+## `SHDR` (id 0)
+
+Only when a mesh renderer uses a Menhir shader ([Shaders.md](Shaders.md)). File → Build parses and compiles every
+shader the scenes use (a shader that does not compile fails the build), and writes:
+
+| Field | |
+|-------|-|
+| `string` fragment | The mesh fragment shader (GLSL 3.30) with every shader compiled in: a `Surface_N` function each, called by `uShader` = N |
+| `u32` count, then per shader | `string` name, `u32` mode (0 opaque, 1 cutout, 2 transparent) |
+
+The player compiles `fragment` with the graphics driver when the renderer starts, instead of its built-in mesh shader.
+
 ## `SCNE` (id = scene index)
 
 1. `string` name.
@@ -51,7 +63,10 @@ A type and id pair is unique. Unknown chunk types are ignored by readers.
    `vec4` rotation (quaternion x, y, z, w), `vec3` scale. Indices follow the scene file's order.
 5. Mesh renderers: `u32` count, then `u32` entity, `u32` mesh (`MESH` id), `vec3` mesh bounds min,
    `vec3` mesh bounds max (local space, for shadow fitting), `vec4` color, `f32` metallic,
-   `f32` smoothness, `bool` cast shadows, `bool` receive shadows.
+   `f32` smoothness, `bool` cast shadows, `bool` receive shadows, `u32` shader (0: the default surface, else the
+   1-based index in the `SHDR` chunk) and, when the shader is not 0, `u32` param count then `vec4` × count
+   (the param values by slot, [Shaders.md](Shaders.md)). Transparent shaders cast no shadows: the player clears
+   `cast shadows` for them.
 6. Lights: `u32` count, then `u32` entity, `u32` type (0 directional, 1 point, 2 spot), `vec3` color × intensity,
    `f32` range, `f32` spot angle (degrees), `u32` shadows (0 none, 1 hard, 2 soft), `f32` shadow strength.
 7. Cameras: `u32` count, then `u32` entity, `f32` vertical field of view (degrees), `f32` near, `f32` far,

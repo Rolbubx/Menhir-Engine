@@ -12,7 +12,7 @@ public static class AssetIcons
         AssetImporters.Scene => Icons.Scene,
         AssetImporters.Texture => Icons.Texture,
         AssetImporters.Model => Icons.Model,
-        AssetImporters.Script => Icons.Script,
+        AssetImporters.Script or AssetImporters.Shader => Icons.Script,
         _ => entry.Name.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) ? Icons.Text : Icons.File,
     };
 
@@ -25,6 +25,7 @@ public static class AssetIcons
         AssetImporters.Texture => EditorTheme.Rgb(0xB5, 0x8C, 0xDE),
         AssetImporters.Model => EditorTheme.Rgb(0x7F, 0xC4, 0x8A),
         AssetImporters.Script => EditorTheme.Rgb(0x6C, 0xC6, 0xC9),
+        AssetImporters.Shader => EditorTheme.Rgb(0xE6, 0x9F, 0x6C),
         _ => EditorTheme.Rgb(0xA8, 0xA8, 0xA8),
     };
 }

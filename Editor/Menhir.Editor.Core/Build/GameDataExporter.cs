@@ -8,6 +8,7 @@ using Menhir.Editor.PostProcessing;
 using Menhir.Editor.Projects;
 using Menhir.Editor.Rendering;
 using Menhir.Editor.Scenes;
+using Menhir.Editor.Shading;
 
 namespace Menhir.Editor.Build;
 
@@ -30,9 +31,11 @@ public static class GameDataExporter
 
     /// <param name="loadTexture">A texture asset's image, or null when it cannot be loaded.</param>
     /// <param name="loadModel">A model asset's mesh; throws (InvalidData, NotSupported, IO) when it cannot be imported.</param>
+    /// <param name="loadShader">A shader asset's file name and source, or null when it cannot be read. A shader that does not compile fails the build.</param>
     public static byte[] Export(string title, IReadOnlyList<BuildScene> scenes, RenderingSettings rendering,
         BuildSettings build, Func<Guid, ImageData?> loadTexture, Func<Guid, MeshData> loadModel, List<string> warnings,
-        InputSettings? input = null, RenderPipeline pipeline = RenderPipeline.Universal)
+        InputSettings? input = null, RenderPipeline pipeline = RenderPipeline.Universal,
+        Func<Guid, (string FileName, string Source)?>? loadShader = null)
     {
         if (scenes.Count == 0)
             throw new ArgumentException("A build needs at least one scene.", nameof(scenes));
@@ -42,8 +45,11 @@ public static class GameDataExporter
 
         var meshes = new Meshes(file, loadModel);
         var textures = new Dictionary<object, uint>(); // FilmGrainType or texture Guid -> chunk id
+        var shaders = new ShaderTable(loadShader, warnings);
         for (int i = 0; i < scenes.Count; i++)
-            file.Add(BinChunk.Scene, (uint)i, SceneChunk(scenes[i], scenes, meshes, textures, file, loadTexture, warnings, pipeline));
+            file.Add(BinChunk.Scene, (uint)i, SceneChunk(scenes[i], scenes, meshes, textures, file, loadTexture, warnings, pipeline, shaders));
+        if (shaders.Count > 0)
+            file.Add(BinChunk.Shaders, 0, shaders.Chunk());
         return file.ToArray();
     }
 
@@ -103,6 +109,64 @@ public static class GameDataExporter
         return w.ToArray();
     }
 
+    /// <summary>
+    /// The Menhir shaders the renderers use, numbered from 1 in order of first use. Compiling them here, when the
+    /// game is built, is what turns a bad shader into a build error instead of a black object at run time.
+    /// </summary>
+    private sealed class ShaderTable(Func<Guid, (string FileName, string Source)?>? load, List<string> warnings)
+    {
+        private readonly Dictionary<Guid, (uint Id, ShaderDefinition? Shader)> _known = new();
+        private readonly List<ShaderDefinition> _shaders = new();
+
+        public int Count => _shaders.Count;
+
+        /// <summary>The shader's number (0: the built-in surface, for no shader or one that cannot be read).</summary>
+        public uint Id(MeshRenderer renderer, string where, out ShaderDefinition? shader)
+        {
+            shader = null;
+            if (renderer.Shader is not { } guid)
+                return 0;
+            if (_known.TryGetValue(guid, out var known))
+            {
+                shader = known.Shader;
+                return known.Id;
+            }
+
+            (string FileName, string Source)? file = load?.Invoke(guid);
+            if (file == null)
+            {
+                warnings.Add($"{where}: its shader asset is missing, the default surface is used.");
+                _known[guid] = (0, null);
+                return 0;
+            }
+            try
+            {
+                shader = ShaderCompiler.Parse(file.Value.Source, file.Value.FileName);
+            }
+            catch (ShaderCompileException e)
+            {
+                throw new BuildException($"Shader {file.Value.FileName}: {e.Message}");
+            }
+            _shaders.Add(shader);
+            _known[guid] = ((uint)_shaders.Count, shader);
+            return (uint)_shaders.Count;
+        }
+
+        /// <summary>SHDR: the mesh fragment shader with every shader compiled in, then each shader's name and mode.</summary>
+        public byte[] Chunk()
+        {
+            var w = new ChunkWriter();
+            w.String(ShaderCompiler.Bundle(_shaders));
+            w.U32((uint)_shaders.Count);
+            foreach (ShaderDefinition shader in _shaders)
+            {
+                w.String(shader.Name);
+                w.U32((uint)shader.Mode);
+            }
+            return w.ToArray();
+        }
+    }
+
     /// <summary>The meshes written so far (each once), by built-in mesh or model GUID.</summary>
     private sealed class Meshes(BinChunkWriter file, Func<Guid, MeshData> loadModel)
     {
@@ -142,7 +206,8 @@ public static class GameDataExporter
     }
 
     private static byte[] SceneChunk(BuildScene buildScene, IReadOnlyList<BuildScene> allScenes, Meshes meshes, Dictionary<object, uint> textures,
-        BinChunkWriter file, Func<Guid, ImageData?> loadTexture, List<string> warnings, RenderPipeline pipeline)
+        BinChunkWriter file, Func<Guid, ImageData?> loadTexture, List<string> warnings, RenderPipeline pipeline,
+        ShaderTable shaders)
     {
         Scene scene = buildScene.Scene;
         SceneEnvironment environment = SceneEnvironment.Gather(scene, pipeline);
@@ -219,6 +284,15 @@ public static class GameDataExporter
             w.F32(renderer.Smoothness);
             w.Bool(renderer.CastShadows);
             w.Bool(renderer.ReceiveShadows);
+            uint shaderId = shaders.Id(renderer, $"{buildScene.Name}: the Mesh Renderer of {entities[entity].Name}", out ShaderDefinition? shader);
+            w.U32(shaderId);
+            if (shader != null)
+            {
+                w.U32((uint)shader.Params.Count);
+                Vector4[] values = shader.ResolveParams(renderer.ShaderParams);
+                for (int p = 0; p < shader.Params.Count; p++)
+                    w.Vec4(values[p]);
+            }
         }
 
         var lights = Components<Light>(entities);

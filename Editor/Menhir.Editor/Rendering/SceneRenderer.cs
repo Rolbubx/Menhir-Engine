@@ -6,6 +6,7 @@ using Menhir.Editor.Logging;
 using Menhir.Editor.Mathematics;
 using Menhir.Editor.Projects;
 using Menhir.Editor.Scenes;
+using Menhir.Editor.Shading;
 
 namespace Menhir.Editor.Rendering;
 
@@ -33,12 +34,19 @@ public sealed class SceneRenderer : IDisposable
     private readonly Dictionary<PrimitiveMesh, (IMesh Mesh, Bounds Bounds)> _primitives = new();
     private readonly Dictionary<Guid, ((IMesh Mesh, Bounds Bounds)? Model, DateTime Modified)> _models = new();
     private readonly Dictionary<Guid, (ITexture? Texture, DateTime Modified)> _textures = new();
+    private readonly ShaderCatalog _shaderCatalog;
+
+    // The Menhir shaders bundled into the mesh fragment shader (compared by reference: the catalog caches them).
+    private IReadOnlyList<ShaderDefinition> _bundled = [];
+    private string? _bundledFragment;
+    private bool _bundleFailed;
 
     /// <param name="resolveAssetPath">Absolute file path of an asset GUID (for textures), or null.</param>
     public SceneRenderer(IRenderer renderer, Func<Guid, string?> resolveAssetPath)
     {
         _renderer = renderer;
         _resolveAssetPath = resolveAssetPath;
+        _shaderCatalog = new ShaderCatalog(resolveAssetPath);
         MeshData cube = Primitives.CreateCube();
         _primitives[PrimitiveMesh.Cube] = (renderer.CreateMesh(cube), cube.Bounds);
     }
@@ -56,6 +64,28 @@ public sealed class SceneRenderer : IDisposable
     {
         SceneEnvironment environment = SceneEnvironment.Gather(scenes, pipeline);
 
+        // Menhir shaders first: the mesh fragment shader has to be the right one before anything draws with it.
+        var shaderIds = new Dictionary<Guid, int>();
+        var frameShaders = new List<ShaderDefinition>();
+        foreach (Scene scene in scenes)
+        foreach (Entity entity in scene.Entities)
+            if (entity.GetComponent<MeshRenderer>() is { Shader: { } shaderGuid } && !shaderIds.ContainsKey(shaderGuid))
+            {
+                ShaderDefinition? found = _shaderCatalog.Get(shaderGuid, out string? shaderError, out bool isNew);
+                if (found != null)
+                {
+                    frameShaders.Add(found);
+                    shaderIds[shaderGuid] = frameShaders.Count;
+                }
+                else
+                {
+                    shaderIds[shaderGuid] = 0;
+                    if (isNew)
+                        Log.Warning($"Shader: {shaderError}");
+                }
+            }
+        BundleShaders(frameShaders);
+
         var draws = new List<MeshDraw>();
         var casters = new List<MeshDraw>();
         Bounds? casterBounds = null;
@@ -65,10 +95,14 @@ public sealed class SceneRenderer : IDisposable
             if (entity.GetComponent<MeshRenderer>() is not { } meshRenderer || GetMesh(meshRenderer) is not var (mesh, meshBounds))
                 continue;
             Matrix4x4 world = scene.GetWorldMatrix(entity);
+            int shaderId = !_bundleFailed && meshRenderer.Shader is { } drawShader && shaderIds.TryGetValue(drawShader, out int drawShaderId) ? drawShaderId : 0;
+            ShaderDefinition? shader = shaderId != 0 ? frameShaders[shaderId - 1] : null;
             var draw = new MeshDraw(mesh, world,
-                new SurfaceParams(meshRenderer.Color, meshRenderer.Metallic, meshRenderer.Smoothness, meshRenderer.ReceiveShadows));
+                new SurfaceParams(meshRenderer.Color, meshRenderer.Metallic, meshRenderer.Smoothness, meshRenderer.ReceiveShadows,
+                    shaderId, shader?.ResolveParams(meshRenderer.ShaderParams), shader?.Transparent ?? false));
             draws.Add(draw);
-            if (!meshRenderer.CastShadows)
+            // Transparent objects do not cast shadows.
+            if (!meshRenderer.CastShadows || draw.Surface.Transparent)
                 continue;
             casters.Add(draw);
             Bounds bounds = Bounds.Transform(meshBounds, world);
@@ -89,6 +123,11 @@ public sealed class SceneRenderer : IDisposable
         if (options.Skybox)
             _renderer.DrawSkybox(environment.Sky);
         foreach (MeshDraw draw in draws)
+            if (!draw.Surface.Transparent)
+                _renderer.DrawMesh(draw.Mesh, draw.Model, draw.Surface);
+        // Transparent meshes over everything opaque, far to near.
+        foreach (MeshDraw draw in draws.Where(d => d.Surface.Transparent)
+                     .OrderByDescending(d => Vector3.DistanceSquared(d.Model.Translation, view.CameraPosition)))
             _renderer.DrawMesh(draw.Mesh, draw.Model, draw.Surface);
 
         if (options.Grid)
@@ -102,6 +141,33 @@ public sealed class SceneRenderer : IDisposable
             GetMesh(selectedRenderer) is var (selectedMesh, _))
             _renderer.DrawOutline(selectedMesh, scenes[0].GetWorldMatrix(selected), SelectionColor);
         _renderer.EndFrame();
+    }
+
+    /// <summary>Compiles the frame's Menhir shaders into the mesh shader, only when they changed since the last frame.</summary>
+    private void BundleShaders(List<ShaderDefinition> shaders)
+    {
+        if (!(_bundled.Count == shaders.Count && _bundled.Zip(shaders).All(pair => ReferenceEquals(pair.First, pair.Second))))
+        {
+            _bundled = shaders;
+            _bundleFailed = false;
+            _bundledFragment = shaders.Count == 0 ? null : ShaderCompiler.Bundle(shaders);
+        }
+
+        if (_bundleFailed)
+        {
+            _renderer.SetMeshShader(null);
+            return;
+        }
+        try
+        {
+            _renderer.SetMeshShader(_bundledFragment);
+        }
+        catch (InvalidOperationException e)
+        {
+            _bundleFailed = true;
+            Log.Warning($"The Menhir shaders do not compile, the default surface is used: {e.Message}");
+            _renderer.SetMeshShader(null);
+        }
     }
 
     /// <summary>The renderer's model, or its built-in mesh; null when the model cannot be loaded.</summary>

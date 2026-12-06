@@ -85,6 +85,9 @@ static int mh_count(mh_reader *r, size_t item_size)
 
 static void mh_data_open(mh_data *data, const char *path)
 {
+    data->shader_fragment = NULL;
+    data->shader_count = 0;
+    data->shader_modes = NULL;
     data->file = fopen(path, "rb");
     if (!data->file)
         mh_fatal("cannot open the data file %s", path);
@@ -135,6 +138,25 @@ static unsigned char *mh_data_require(mh_data *data, uint32_t type, uint32_t id,
     if (!bytes)
         mh_fatal("the data file has no %s", what);
     return bytes;
+}
+
+/* The SHDR chunk, if the game has one. The editor compiled the shaders into one fragment shader at build time;
+   the graphics driver compiles that when the renderer starts. */
+static void mh_load_shaders(mh_data *data)
+{
+    size_t size;
+    unsigned char *bytes = mh_data_load(data, MH_CHUNK_SHADERS, 0, &size);
+    if (!bytes)
+        return;
+    mh_reader r = { bytes, size, 0, "shaders" };
+    data->shader_fragment = mh_string(&r);
+    data->shader_count = mh_count(&r, 8);
+    data->shader_modes = mh_alloc(sizeof(int) * (size_t)(data->shader_count + 1));
+    for (int i = 0; i < data->shader_count; i++) {
+        free(mh_string(&r)); /* the name, for tools */
+        data->shader_modes[i] = (int)mh_u32(&r);
+    }
+    free(bytes);
 }
 
 static void mh_load_game(mh_data *data, mh_game *game)
@@ -319,7 +341,7 @@ static void mh_load_scene(mh_data *data, int index, mh_scene *scene)
             mh_fatal("%s", "the scene refers to a missing entity"); \
     } while (0)
 
-    scene->renderer_count = mh_count(&r, 64);
+    scene->renderer_count = mh_count(&r, 68);
     scene->renderers = mh_alloc(sizeof(mh_mesh_renderer) * (size_t)scene->renderer_count);
     for (int i = 0; i < scene->renderer_count; i++) {
         mh_mesh_renderer *m = &scene->renderers[i];
@@ -332,6 +354,20 @@ static void mh_load_scene(mh_data *data, int index, mh_scene *scene)
         m->smoothness = mh_f32(&r);
         m->cast_shadows = (int)mh_u32(&r);
         m->receive_shadows = (int)mh_u32(&r);
+        m->shader = (int)mh_u32(&r);
+        if (m->shader != 0) {
+            if (m->shader < 0 || m->shader > data->shader_count)
+                mh_fatal("%s", "the scene refers to a missing shader");
+            uint32_t params = mh_u32(&r);
+            if (params > MH_MAX_SHADER_PARAMS || params > (r.size - r.at) / 16)
+                mh_fatal("the %s chunk of the data file is cut off", r.what);
+            for (uint32_t p = 0; p < params; p++)
+                m->params[p] = mh_vec4(&r);
+            m->param_count = (int)params;
+            m->transparent = data->shader_modes[m->shader - 1] == MH_SHADER_TRANSPARENT;
+            if (m->transparent)
+                m->cast_shadows = 0; /* like the editor: transparent meshes cast no shadows */
+        }
     }
 
     scene->light_count = mh_count(&r, 36);

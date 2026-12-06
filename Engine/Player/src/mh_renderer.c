@@ -89,7 +89,9 @@ static void mh_renderer_init(mh_renderer *r, mh_data *data)
 {
     memset(r, 0, sizeof(*r));
     r->data = data;
-    r->mesh_program = mh_program(mh_shader_Shaders_MeshVertex, mh_shader_Shaders_MeshFragment, "mesh");
+    /* With Menhir shaders (.mshader), the editor compiled them into the mesh fragment shader at build time. */
+    r->mesh_program = mh_program(mh_shader_Shaders_MeshVertex,
+                                 data->shader_fragment ? data->shader_fragment : mh_shader_Shaders_MeshFragment, "mesh");
     r->sky_program = mh_program(mh_shader_SkyShaders_Vertex, mh_shader_SkyShaders_Fragment, "sky");
     r->caster_program =
         mh_program(mh_shader_ShadowShaders_CasterVertex, mh_shader_ShadowShaders_CasterFragment, "shadow caster");
@@ -475,7 +477,32 @@ static void mh_render_frame(mh_renderer *r, const mh_game *game, const mh_world 
     mh_use(r->mesh_program);
     mh_set_m4("uViewProjection", view_projection);
     mh_set_v3("uCameraPosition", view->position);
+    mh_set_f("uTime", (float)glfwGetTime());
+    /* Opaque meshes first, then the transparent ones far to near, blended and without writing depth. */
+    int *order = mh_alloc(sizeof(int) * (size_t)(draw_count ? draw_count : 1));
+    float *distance = mh_alloc(sizeof(float) * (size_t)(draw_count ? draw_count : 1));
+    int ordered = 0;
+    for (int i = 0; i < draw_count; i++)
+        if (!draws[i].renderer->transparent)
+            order[ordered++] = i;
+    int opaque_count = ordered;
     for (int i = 0; i < draw_count; i++) {
+        if (!draws[i].renderer->transparent)
+            continue;
+        vec3 d = v3(draws[i].model.m[12] - view->position.x, draws[i].model.m[13] - view->position.y,
+                    draws[i].model.m[14] - view->position.z);
+        float dist = d.x * d.x + d.y * d.y + d.z * d.z;
+        int at = ordered++;
+        while (at > opaque_count && distance[at - 1] < dist) {
+            order[at] = order[at - 1];
+            distance[at] = distance[at - 1];
+            at--;
+        }
+        order[at] = i;
+        distance[at] = dist;
+    }
+    for (int k = 0; k < ordered; k++) {
+        int i = order[k];
         const mh_mesh_renderer *renderer = draws[i].renderer;
         mh_set_m4("uModel", draws[i].model);
         mh_set_m4("uNormalMatrix", draws[i].normal_matrix);
@@ -483,8 +510,22 @@ static void mh_render_frame(mh_renderer *r, const mh_game *game, const mh_world 
         mh_set_f("uMetallic", renderer->metallic);
         mh_set_f("uSmoothness", renderer->smoothness);
         mh_set_i("uReceiveShadows", renderer->receive_shadows ? 1 : 0);
+        mh_set_i("uShader", renderer->shader);
+        if (renderer->shader != 0)
+            mh_set_v4v("uParam", renderer->params, MH_MAX_SHADER_PARAMS);
+        if (renderer->transparent) {
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glDepthMask(GL_FALSE);
+        }
         mh_draw_mesh(draws[i].mesh);
+        if (renderer->transparent) {
+            glDepthMask(GL_TRUE);
+            glDisable(GL_BLEND);
+        }
     }
+    free(order);
+    free(distance);
 
     mh_post_run(r, view, &scene->post);
     glBindVertexArray(0);

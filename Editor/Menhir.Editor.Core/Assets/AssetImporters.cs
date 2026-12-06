@@ -13,6 +13,7 @@ public static class AssetImporters
     public const string Script = "Script";
     public const string Texture = "Texture";
     public const string Model = "Model";
+    public const string Shader = "Shader";
 
     private static readonly Dictionary<string, string> ByExtension = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -30,6 +31,7 @@ public static class AssetImporters
         [".gltf"] = Model,
         [".glb"] = Model,
         [".fbx"] = Model,
+        [".mshader"] = Shader,
     };
 
     public static string ForFile(string fileName) =>

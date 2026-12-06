@@ -41,10 +41,10 @@ public static class GameBuild
         bool libraries = project.Settings.Build.Layout == BuildLayout.SeparateLibraries;
         RemoveOtherLayout(directory, libraries);
 
-        log($"Exporting {scenes.Count} scene(s) to {DataFileName}");
+        log($"Exporting {scenes.Count} scene(s) to {DataFileName} (shaders are compiled with it)");
         byte[] data = GameDataExporter.Export(project.Name, scenes, project.Settings.Rendering, project.Settings.Build,
             guid => LoadTexture(project, guid), guid => LoadModel(project, guid), warnings, project.Settings.Input,
-            project.Settings.Pipeline);
+            project.Settings.Pipeline, guid => LoadShader(project, guid));
         File.WriteAllBytes(Path.Combine(directory, DataFileName), data);
 
         log("Writing main.c");
@@ -215,6 +215,20 @@ public static class GameBuild
             return PngDecoder.Decode(File.ReadAllBytes(project.Assets.ToAbsolutePath(entry.Path)));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    private static (string FileName, string Source)? LoadShader(Project project, Guid guid)
+    {
+        if (project.Assets.FindByGuid(guid) is not { IsFolder: false } entry)
+            return null;
+        try
+        {
+            return (entry.Path, File.ReadAllText(project.Assets.ToAbsolutePath(entry.Path)));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             return null;
         }

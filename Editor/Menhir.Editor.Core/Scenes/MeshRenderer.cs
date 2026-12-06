@@ -33,6 +33,14 @@ public sealed class MeshRenderer : Component
     [Range(0, 1)]
     public float Smoothness { get; set; } = 0.5f;
 
+    [ShaderAsset]
+    [Tooltip("A Menhir shader (.mshader) that changes the surface; File > Build compiles it into the game. None: the default surface.")]
+    public Guid? Shader { get; set; }
+
+    /// <summary>Values of the shader's params by name, for the ones changed from the shader's defaults.</summary>
+    [HideInInspector]
+    public Dictionary<string, Vector4> ShaderParams { get; set; } = new();
+
     public bool CastShadows { get; set; } = true;
 
     public bool ReceiveShadows { get; set; } = true;

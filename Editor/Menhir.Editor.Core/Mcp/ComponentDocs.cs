@@ -64,6 +64,8 @@ public static class ComponentDocs
             return "texture asset GUID or null";
         if (property.GetCustomAttribute<ModelAssetAttribute>() != null)
             return "model asset GUID or null";
+        if (property.GetCustomAttribute<ShaderAssetAttribute>() != null)
+            return "shader (.mshader) asset GUID or null";
         return type.IsEnum ? "enum" : type.Name switch
         {
             "Single" => "float",
@@ -87,6 +89,7 @@ public static class ComponentDocs
         System.Numerics.Vector3 v => $"[{Format(v.X)}, {Format(v.Y)}, {Format(v.Z)}]",
         System.Numerics.Vector4 v => $"[{Format(v.X)}, {Format(v.Y)}, {Format(v.Z)}, {Format(v.W)}]",
         Enum e => e.ToString(),
+        System.Collections.IDictionary => "{}",
         IFormattable fmt => fmt.ToString(null, System.Globalization.CultureInfo.InvariantCulture),
         _ => value.GetType().Name,
     };

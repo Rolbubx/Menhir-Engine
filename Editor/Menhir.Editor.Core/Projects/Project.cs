@@ -113,6 +113,10 @@ public sealed class Project
             throw new IOException($"'{root}' already exists and is not empty.");
 
         Directory.CreateDirectory(Path.Combine(root, AssetPaths.Root, "Scenes"));
+        string shaders = Path.Combine(root, AssetPaths.Root, "Shaders");
+        Directory.CreateDirectory(shaders);
+        foreach ((string file, string source) in Shading.BuiltInShaders.All)
+            File.WriteAllText(Path.Combine(shaders, file), source);
         Directory.CreateDirectory(Path.Combine(root, CacheFolder));
         var settings = new ProjectSettings
         {

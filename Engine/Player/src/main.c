@@ -194,6 +194,7 @@ int main(int argc, char **argv)
     free(path);
 
     mh_game game;
+    mh_load_shaders(&data);
     mh_load_game(&data, &game);
     if (options.scene < 0 || options.scene >= game.scene_count) {
         fprintf(stderr, "menhir: there is no scene %d (the game has %d)\n", options.scene, game.scene_count);

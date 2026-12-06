@@ -7,6 +7,7 @@ public static class BuiltInShaders
     public const string TransparentFile = "Transparent.mshader";
     public const string GlowFile = "Glow.mshader";
     public const string ScreenGradeFile = "ScreenGrade.mshader";
+    public const string DepthFogFile = "DepthFog.mshader";
 
     /// <summary>The Mesh Renderer's own look, with a tint and an emission on top.</summary>
     public const string Standard = """
@@ -79,11 +80,28 @@ public static class BuiltInShaders
         }
         """;
 
+    /// <summary>Uses the depth buffer: fog by distance.</summary>
+    public const string DepthFog = """
+        // Menhir global shader: fog by distance, from the depth buffer.
+        // depth is the distance from the camera in world units (the far plane for the sky).
+        shader "Menhir/Depth Fog"
+
+        param color FogColor = 0.6 0.7 0.8 1
+        param float Start = 20 range 0 500
+        param float End = 150 range 1 1000
+
+        screen {
+            float fog = clamp((depth - Start) / max(End - Start, 0.001), 0.0, 1.0);
+            color = mix(color, pow(FogColor.rgb, vec3(1.0 / 2.2)), fog);
+        }
+        """;
+
     public static IEnumerable<(string File, string Source)> All =>
     [
         (StandardFile, Standard),
         (TransparentFile, Transparent),
         (GlowFile, Glow),
         (ScreenGradeFile, ScreenGrade),
+        (DepthFogFile, DepthFog),
     ];
 }

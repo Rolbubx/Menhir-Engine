@@ -253,7 +253,7 @@ static mh_rt *mh_bloom(mh_renderer *r, GLuint source, const mh_post *s)
     return lower;
 }
 
-static void mh_uber(mh_renderer *r, GLuint source, const mh_rt *bloom, const mh_post *s)
+static void mh_uber(mh_renderer *r, const mh_view *view, GLuint source, const mh_rt *bloom, const mh_post *s)
 {
     struct mh_post_state *p = r->post;
     GLuint program = p->uber;
@@ -266,8 +266,11 @@ static void mh_uber(mh_renderer *r, GLuint source, const mh_rt *bloom, const mh_
     }
     mh_use(program);
     mh_set_f("uTime", (float)glfwGetTime());
-    if (s->screen > 0)
+    if (s->screen > 0) {
         mh_set_v4v("uParam", s->screen_params, MH_MAX_SHADER_PARAMS);
+        mh_set_texture("uSceneDepth", 5, r->depth_texture);
+        mh_set_v2("uClip", v2(view->near, view->far));
+    }
     mh_set_texture("uSource", 0, source);
     mh_set_v2("uScreenSize", v2((float)r->width, (float)r->height));
 
@@ -334,7 +337,7 @@ static void mh_post_run(mh_renderer *r, const mh_view *view, const mh_post *s)
     if (s->panini_on)
         source = mh_panini(r, view, source, s);
     mh_rt *bloom = s->bloom_on ? mh_bloom(r, source, s) : NULL;
-    mh_uber(r, source, bloom, s);
+    mh_uber(r, view, source, bloom, s);
 
     r->previous_view_projection = view_projection;
     r->has_previous_view_projection = 1;

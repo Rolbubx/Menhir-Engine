@@ -62,9 +62,10 @@ screen {
 | `uv` | `vec2` | position on the screen, 0-1 |
 | `resolution` | `vec2` | size of the image in pixels |
 | `time` | `float` | seconds since the start |
+| `depth` | `float` | the **depth buffer**: distance from the camera to what is drawn there, in world units (the camera's far plane for the sky) |
 | each `param` | its type | as in `surface` |
 
-`ScreenGrade` (saturation, contrast, tint) is in new projects. It is compiled into the post-processing's last
+`ScreenGrade` (saturation, contrast, tint) and `DepthFog` (fog by distance, uses `depth`) are in new projects. It is compiled into the post-processing's last
 pass, at build time like the others (`SHDR` chunk); a global shader without a screen block is ignored with a warning.
 
 ## Modes

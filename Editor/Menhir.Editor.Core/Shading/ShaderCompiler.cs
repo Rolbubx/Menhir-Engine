@@ -36,7 +36,7 @@ public static partial class ShaderCompiler
     private static readonly string[] Reserved =
     [
         "albedo", "alpha", "metallic", "smoothness", "emission", "worldPos", "normal", "viewDir", "time",
-        "uShader", "uParam", "uTime", "color", "uv", "resolution", "main", "void", "float", "int", "bool", "vec2", "vec3", "vec4", "mat2", "mat3", "mat4",
+        "uShader", "uParam", "uTime", "color", "uv", "resolution", "depth", "uSceneDepth", "uClip", "main", "void", "float", "int", "bool", "vec2", "vec3", "vec4", "mat2", "mat3", "mat4",
         "if", "else", "for", "while", "do", "return", "break", "continue", "discard", "struct", "const", "in", "out",
         "inout", "uniform", "true", "false", "switch", "case", "default", "sampler2D", "layout", "varying", "attribute",
     ];
@@ -198,9 +198,17 @@ public static partial class ShaderCompiler
 
         var declarations = new StringBuilder();
         declarations.AppendLine($"uniform vec4 uParam[{MaxParams}];");
+        declarations.AppendLine("uniform sampler2D uSceneDepth;   // the scene's depth buffer, unit 5");
+        declarations.AppendLine("uniform vec2 uClip;              // the camera's near and far planes");
+        declarations.AppendLine("// Distance along the view direction in world units (the far plane for the sky).");
+        declarations.AppendLine("float LinearEyeDepth(float d)");
+        declarations.AppendLine("{");
+        declarations.AppendLine("    float z = d * 2.0 - 1.0;");
+        declarations.AppendLine("    return 2.0 * uClip.x * uClip.y / (uClip.y + uClip.x - z * (uClip.y - uClip.x));");
+        declarations.AppendLine("}");
         declarations.AppendLine($"// {shader.Name}");
         declarations.Append(shader.Functions);
-        declarations.AppendLine("void Screen_1(inout vec3 color, vec2 uv, vec2 resolution, float time)");
+        declarations.AppendLine("void Screen_1(inout vec3 color, vec2 uv, vec2 resolution, float time, float depth)");
         declarations.AppendLine("{");
         foreach (ShaderParam param in shader.Params)
             declarations.AppendLine("    " + param.Declaration);
@@ -208,7 +216,7 @@ public static partial class ShaderCompiler
         declarations.AppendLine("}");
         return fragment
             .Replace(ScreenDeclarationsMarker, declarations.ToString().TrimEnd())
-            .Replace(ScreenMarker, "Screen_1(encoded, vUV, uScreenSize, uTime);\n            encoded = clamp(encoded, 0.0, 1.0);");
+            .Replace(ScreenMarker, "Screen_1(encoded, vUV, uScreenSize, uTime, LinearEyeDepth(texture(uSceneDepth, vUV).r));\n            encoded = clamp(encoded, 0.0, 1.0);");
     }
 
     private static string Float(float value) =>

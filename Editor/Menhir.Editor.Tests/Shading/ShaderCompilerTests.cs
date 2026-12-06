@@ -156,7 +156,8 @@ public class ShaderCompilerTests
         Assert.DoesNotContain(ShaderCompiler.ScreenDeclarationsMarker, fragment);
         Assert.Contains("void Screen_1(inout vec3 color, vec2 uv, vec2 resolution, float time)", fragment);
         Assert.Contains("float Saturation = uParam[0].x;", fragment);
-        Assert.Contains("Screen_1(encoded, vUV, uScreenSize, uTime);", fragment);
+        Assert.Contains("Screen_1(encoded, vUV, uScreenSize, uTime, LinearEyeDepth(texture(uSceneDepth, vUV).r));", fragment);
+        Assert.Contains("uniform sampler2D uSceneDepth;", fragment);
         Assert.DoesNotContain("//@MSL_SCREEN", fragment);
     }
 

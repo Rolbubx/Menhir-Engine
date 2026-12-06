@@ -37,6 +37,7 @@ internal sealed unsafe class GLPostProcessor : IDisposable
     // Uber passes by fragment source: the default one, and one per global shader bundled so far.
     private readonly Dictionary<string, GLShaderProgram> _uberPrograms = new();
     private Vector4[]? _screenParams;
+    private Vector2 _clip;
     private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
 
     private readonly uint _curveTexture;
@@ -99,6 +100,7 @@ internal sealed unsafe class GLPostProcessor : IDisposable
 
         Entry? bloom = stack.Bloom is { Intensity: > 0f } bloomSettings ? Bloom(width, height, source, bloomSettings) : null;
 
+        _clip = new Vector2(view.Near, view.Far);
         Uber(target, source, bloom, stack, colorLookup);
 
         target.PreviousViewProjection = viewProjection;
@@ -328,7 +330,11 @@ internal sealed unsafe class GLPostProcessor : IDisposable
         u.Set("uScreenSize", new Vector2(target.Width, target.Height));
         u.Set("uTime", (float)_clock.Elapsed.TotalSeconds);
         if (_screenParams != null)
+        {
             u.Set("uParam", _screenParams.AsSpan());
+            u.SetTexture("uSceneDepth", 5, target.DepthTexture);
+            u.Set("uClip", _clip);
+        }
 
         u.Set("uBloomOn", bloom != null ? 1 : 0);
         u.SetTexture("uBloom", 1, bloom?.Texture ?? _whiteTexture);

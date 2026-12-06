@@ -35,6 +35,7 @@ public sealed class EditorApplication : IDisposable
 
     private readonly UnsavedChangesDialog _unsavedChangesDialog = new();
     private readonly UpdateDialog _updateDialog;
+    private readonly ProjectSetup _setup = new();
     private readonly SaveSceneDialog _saveSceneDialog;
     private readonly ProjectHub _hub;
     private readonly BuildRunner _build;
@@ -130,6 +131,7 @@ public sealed class EditorApplication : IDisposable
         _play.Stop();
         _context.OpenProject(project);
         _scripts.OpenProject(project);
+        _setup.Start(project);
         _preferences.AddRecentProject(project.RootPath);
         _preferences.Save(EditorPaths.PreferencesFile);
     }
@@ -274,7 +276,7 @@ public sealed class EditorApplication : IDisposable
 
         _layoutFilePath = Marshal.StringToCoTaskMemUTF8(EditorPaths.LayoutFile);
         io.NativePtr->IniFilename = null;
-        if (_context.Project != null)
+        if (_context.Project != null && !_setup.IsRunning)
             EnableLayout(loadNow: false); // ImGui loads the file itself on its first frame
 
         EditorFonts.Load();
@@ -292,6 +294,14 @@ public sealed class EditorApplication : IDisposable
         if (_context.Project == null)
         {
             _hub.DrawFullscreen();
+            FinishFrame();
+            return;
+        }
+
+        // A new project first sets itself up (GLFW compiled), with a loading bar; then the editor opens.
+        if (_setup.IsRunning)
+        {
+            SetupScreen.Draw(_setup);
             FinishFrame();
             return;
         }
@@ -326,7 +336,7 @@ public sealed class EditorApplication : IDisposable
         _imgui!.Render();
 
         // A project was just opened from the hub: load the layout between two frames.
-        if (_context.Project != null && !_layoutEnabled)
+        if (_context.Project != null && !_layoutEnabled && !_setup.IsRunning)
             EnableLayout(loadNow: true);
 
         string title = BuildTitle();

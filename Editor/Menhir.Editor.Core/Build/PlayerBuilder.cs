@@ -50,10 +50,11 @@ public sealed class PlayerBuilder
     /// <summary>Compiles <paramref name="mainC"/> into <paramref name="executable"/>.</summary>
     /// <param name="scripts">The game's scripts (.c files, with menhir_script.c), or null for a game without scripts.</param>
     /// <param name="log">Receives a line for each step.</param>
+    /// <param name="glfwDirectory">Where GLFW is kept compiled (see <see cref="PrepareGlfw"/>); the cache directory when null.</param>
     public void Build(string mainC, string executable, string cacheDirectory, Action<string>? log = null,
-        IReadOnlyList<string>? scripts = null)
+        IReadOnlyList<string>? scripts = null, string? glfwDirectory = null)
     {
-        List<string> glfw = GlfwLibrary(cacheDirectory, log);
+        List<string> glfw = GlfwLibrary(glfwDirectory ?? cacheDirectory, log, null);
         log?.Invoke(scripts == null ? $"Compiling {Path.GetFileName(mainC)}" : $"Compiling {Path.GetFileName(mainC)} and {scripts.Count} script file(s)");
         bool cpp = scripts?.Any(IsCpp) == true;
         var arguments = new List<string>(PlayerFlags) { "-O2", "-I", Path.Combine(GlfwDirectory, "include") };
@@ -163,8 +164,23 @@ public sealed class PlayerBuilder
 
     public string CxxCompiler => Toolchain.CxxCompiler(Compiler);
 
+    /// <summary>Whether GLFW is already compiled in <paramref name="cacheDirectory"/> (see <see cref="PrepareGlfw"/>).</summary>
+    public bool IsGlfwReady(string cacheDirectory)
+    {
+        string directory = Path.Combine(cacheDirectory, $"glfw-3.4-{Platform.Name}");
+        return File.Exists(Path.Combine(directory, "libglfw3.a")) ||
+               Platform.GlfwSources.All(f => File.Exists(Path.Combine(directory, Path.GetFileNameWithoutExtension(f) + ".o")));
+    }
+
+    /// <summary>
+    /// Compiles GLFW into <paramref name="cacheDirectory"/> (once: it takes a while, then it is kept), so the
+    /// game's build does not have to. <paramref name="progress"/> gets (files compiled, files to compile).
+    /// </summary>
+    public void PrepareGlfw(string cacheDirectory, Action<string>? log = null, Action<int, int>? progress = null) =>
+        GlfwLibrary(cacheDirectory, log, progress);
+
     /// <summary>GLFW as a static library, or as its object files when the compiler has no archiver (ar) at hand.</summary>
-    private List<string> GlfwLibrary(string cacheDirectory, Action<string>? log)
+    private List<string> GlfwLibrary(string cacheDirectory, Action<string>? log, Action<int, int>? progress)
     {
         string directory = Path.Combine(cacheDirectory, $"glfw-3.4-{Platform.Name}");
         string library = Path.Combine(directory, "libglfw3.a");
@@ -177,10 +193,17 @@ public sealed class PlayerBuilder
             Directory.CreateDirectory(directory);
             for (int i = 0; i < objects.Length; i++)
             {
-                var arguments = new List<string> { "-c", "-O2", Path.Combine(GlfwDirectory, "src", Platform.GlfwSources[i]), "-o", objects[i] };
+                progress?.Invoke(i, objects.Length);
+                if (File.Exists(objects[i]))
+                    continue;
+                // Into a temporary file first: closing the editor in the middle must not leave half an object.
+                string partialObject = objects[i] + ".tmp";
+                var arguments = new List<string> { "-c", "-O2", Path.Combine(GlfwDirectory, "src", Platform.GlfwSources[i]), "-o", partialObject };
                 arguments.AddRange(Platform.GlfwDefines);
                 Run(arguments);
+                File.Move(partialObject, objects[i], overwrite: true);
             }
+            progress?.Invoke(objects.Length, objects.Length);
         }
         if (Toolchain.FindArchiver(Compiler) is not { } archiver)
             return [.. objects];

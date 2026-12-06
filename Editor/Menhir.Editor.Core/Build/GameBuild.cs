@@ -20,6 +20,9 @@ public static class GameBuild
 {
     public const string DataFileName = "GameData.binchunk";
 
+    /// <summary>lib/glfw: GLFW compiled once for the project (when it opens, see ProjectSetup), then reused by every build.</summary>
+    public static string GlfwDirectory(Project project) => Path.Combine(project.LibDirectory, "glfw");
+
     /// <param name="engineDirectory">The repository's Engine/ folder.</param>
     /// <param name="openScenePath">Asset path of the scene open in the editor, or null when it has no file yet.</param>
     /// <param name="openSceneJson">That scene as the editor has it (with unsaved changes), serialized.</param>
@@ -56,7 +59,7 @@ public static class GameBuild
 
         string executable = Path.Combine(directory, PlayerBuilder.ExecutableName(name));
         new PlayerBuilder(engineDirectory, project.Settings.Build.Compiler)
-            .Build(mainC, executable, Path.Combine(project.CacheDirectory, "Player"), log, scripts);
+            .Build(mainC, executable, Path.Combine(project.CacheDirectory, "Player"), log, scripts, GlfwDirectory(project));
         return new GameBuildResult(directory, executable, warnings);
     }
 

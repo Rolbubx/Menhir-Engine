@@ -61,7 +61,7 @@ public sealed class ScriptManager : IDisposable
     }
 
     private static string LibraryPath(Project project) =>
-        Path.Combine(project.CacheDirectory, "Scripts", "GameScripts" + ScriptCompiler.LibraryExtension);
+        Path.Combine(project.CompiledScriptsDirectory, "GameScripts" + ScriptCompiler.LibraryExtension);
 
     /// <summary>Call once per frame on the UI thread.</summary>
     public void Update()

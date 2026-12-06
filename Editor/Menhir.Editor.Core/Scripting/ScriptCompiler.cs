@@ -168,49 +168,48 @@ public static partial class ScriptCompiler
                 return new ScriptCompileResult(false, null, [.. prepared, new ScriptDiagnostic("", 0, 0, e.Message, true)], "");
             }
         }
-        // C++ scripts first, each into an object with the C++ compiler.
+        // Every source is compiled on its own into an object kept next to the library (lib/compiled_scripts), so
+        // only what changed is compiled again, also after the editor was closed. Then the objects are linked.
         string cxx = Build.Toolchain.CxxCompiler(compiler);
-        string objects = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(library))!, "Generated", "obj");
-        var linked = new List<string>();
+        string directory = Path.GetDirectoryName(Path.GetFullPath(library))!;
+        string headers = HeadersKey(project, engineDirectory);
+        var objects = new List<string>();
+        var diagnostics = new List<ScriptDiagnostic>(prepared);
         string output = "";
-        foreach (string cpp in scripts.Where(Build.PlayerBuilder.IsCpp))
-        {
-            Directory.CreateDirectory(objects);
-            string obj = Path.Combine(objects, Path.GetFileNameWithoutExtension(cpp) + ".o");
-            var cppArguments = new List<string>(Build.PlayerBuilder.CppScriptFlags(engineDirectory)) { "-O1", "-g", "-DMH_BUILD_LIBRARY" };
-            if (pic)
-                cppArguments.Add("-fPIC");
-            if (audio == null)
-                cppArguments.Add("-DMENHIR_NO_AUDIO");
-            cppArguments.AddRange(["-c", cpp, "-o", obj]);
-            (int cppExit, string cppOutput, string? cppError) = RunCompiler(cxx, cppArguments);
-            if (cppError != null)
-                return new ScriptCompileResult(false, null, [.. prepared, new ScriptDiagnostic("", 0, 0, cppError, true)], "");
-            output += cppOutput;
-            if (cppExit != 0)
-            {
-                List<ScriptDiagnostic> failed = [.. prepared, .. ParseDiagnostics(output, project.RootPath)];
-                if (!failed.Any(d => d.IsError))
-                    failed.Add(new ScriptDiagnostic("", 0, 0, "The C++ scripts could not be compiled:\n" + cppOutput.Trim(), true));
-                return new ScriptCompileResult(false, null, failed, output);
-            }
-            linked.Add(obj);
-        }
-        bool withCpp = linked.Count > 0;
+        bool failed = false;
 
-        var arguments = new List<string>
+        List<string> sources = [.. scripts, .. ApiSources(engineDirectory)];
+        foreach (string source in sources)
         {
-            // The game's flags (PlayerBuilder), so Play mode computes what the game does.
-            "-std=gnu11", "-Wall", "-ffp-contract=off", "-O1", "-g", "-shared", "-DMH_BUILD_LIBRARY",
-        };
-        arguments.AddRange(Build.PlayerBuilder.ScriptFlags(engineDirectory));
-        if (pic)
-            arguments.Add("-fPIC");
-        if (audio == null)
-            arguments.Add("-DMENHIR_NO_AUDIO");
-        List<string> cSources = [.. scripts.Where(s => !Build.PlayerBuilder.IsCpp(s)), .. ApiSources(engineDirectory)];
-        arguments.AddRange(withCpp ? Build.PlayerBuilder.AsC(cSources) : cSources);
-        arguments.AddRange(linked);
+            bool cpp = Build.PlayerBuilder.IsCpp(source);
+            List<string> flags = cpp
+                ? new List<string>(Build.PlayerBuilder.CppScriptFlags(engineDirectory)) { "-O1", "-g", "-DMH_BUILD_LIBRARY" }
+                : ["-std=gnu11", "-Wall", "-ffp-contract=off", "-O1", "-g", "-DMH_BUILD_LIBRARY", .. Build.PlayerBuilder.ScriptFlags(engineDirectory)];
+            if (pic)
+                flags.Add("-fPIC");
+            if (audio == null)
+                flags.Add("-DMENHIR_NO_AUDIO");
+            (string? obj, string compileOutput, string? startError) = CompileObject(cpp ? cxx : compiler, flags, source, directory, headers);
+            if (startError != null)
+                return new ScriptCompileResult(false, null, [.. diagnostics, new ScriptDiagnostic("", 0, 0, startError, true)], "");
+            output += compileOutput;
+            if (obj == null)
+                failed = true;
+            else
+                objects.Add(obj);
+        }
+        diagnostics.AddRange(ParseDiagnostics(output, project.RootPath));
+        if (failed)
+        {
+            if (!diagnostics.Any(d => d.IsError))
+                diagnostics.Add(new ScriptDiagnostic("", 0, 0, "The scripts could not be compiled:\n" + output.Trim(), true));
+            return new ScriptCompileResult(false, null, diagnostics, output);
+        }
+        bool withCpp = scripts.Any(Build.PlayerBuilder.IsCpp);
+        RemoveStaleObjects(directory, objects);
+
+        var arguments = new List<string> { "-shared" };
+        arguments.AddRange(objects);
         if (audio != null)
             arguments.Add(audio);
         arguments.AddRange(["-o", library, "-lm"]);
@@ -219,18 +218,92 @@ public static partial class ScriptCompiler
         if (withCpp)
             arguments.AddRange(Build.PlayerBuilder.CxxLinkFlags);
 
+        // Nothing new to link: the library from last time is still the one.
         string tool = withCpp ? cxx : compiler;
-        (int exitCode, string linkOutput, string? startError) = RunCompiler(tool, arguments);
-        if (startError != null)
-            return new ScriptCompileResult(false, null, [.. prepared, new ScriptDiagnostic("", 0, 0, startError, true)], "");
+        string linkKey = Hash(tool + "\n" + string.Join('\n', arguments));
+        string linkKeyFile = library + ".key";
+        if (File.Exists(library) && File.Exists(linkKeyFile) && File.ReadAllText(linkKeyFile) == linkKey)
+            return new ScriptCompileResult(true, library, diagnostics, output);
+
+        (int exitCode, string linkOutput, string? linkError) = RunCompiler(tool, arguments);
+        if (linkError != null)
+            return new ScriptCompileResult(false, null, [.. diagnostics, new ScriptDiagnostic("", 0, 0, linkError, true)], "");
         output += linkOutput;
 
-        List<ScriptDiagnostic> diagnostics = [.. prepared, .. ParseDiagnostics(output, project.RootPath)];
         bool success = exitCode == 0 && File.Exists(library);
+        diagnostics.AddRange(ParseDiagnostics(linkOutput, project.RootPath));
         if (!success && !diagnostics.Any(d => d.IsError))
             diagnostics.Add(new ScriptDiagnostic("", 0, 0, "The scripts could not be compiled:\n" + output.Trim(), true));
+        if (success)
+            File.WriteAllText(linkKeyFile, linkKey);
+        else
+            File.Delete(linkKeyFile);
         return new ScriptCompileResult(success, success ? library : null, diagnostics, output);
     }
+
+    /// <summary>
+    /// One source compiled into <paramref name="directory"/>, as name.key.o: reused when the compiler, the flags,
+    /// the source and the headers are the same as when it was built (its warnings are kept in name.key.o.log and
+    /// shown again). The object, or null when it does not compile (the output says why), or why the compiler did not start.
+    /// </summary>
+    private static (string? Object, string Output, string? StartError) CompileObject(string tool, List<string> flags,
+        string source, string directory, string headersKey)
+    {
+        Directory.CreateDirectory(directory);
+        string key = Hash(tool + "\n" + string.Join('\n', flags) + "\n" + headersKey + "\n" + File.ReadAllText(source))[..16];
+        string name = Path.GetFileNameWithoutExtension(source).Replace(".gen", "") + "-" + Hash(Path.GetFullPath(source))[..6];
+        string obj = Path.Combine(directory, $"{name}.{key}.o");
+        string log = obj + ".log";
+        if (File.Exists(obj))
+            return (obj, File.Exists(log) ? File.ReadAllText(log) : "", null);
+
+        foreach (string old in Directory.EnumerateFiles(directory, name + ".*.o*"))
+            File.Delete(old);
+        string partial = Path.Combine(directory, $"{name}.{key}.tmp.o");
+        (int exit, string output, string? startError) = RunCompiler(tool, [.. flags, "-c", source, "-o", partial]);
+        if (startError != null)
+            return (null, "", startError);
+        if (exit != 0 || !File.Exists(partial))
+        {
+            File.Delete(partial);
+            return (null, output, null);
+        }
+        File.Move(partial, obj, overwrite: true);
+        if (output.Length > 0)
+            File.WriteAllText(log, output);
+        return (obj, output, null);
+    }
+
+    /// <summary>The objects of scripts that were changed or deleted: only the ones in use are kept.</summary>
+    private static void RemoveStaleObjects(string directory, IReadOnlyCollection<string> used)
+    {
+        var keep = new HashSet<string>(used.SelectMany(o => new[] { Path.GetFullPath(o), Path.GetFullPath(o + ".log") }));
+        foreach (string file in Directory.EnumerateFiles(directory))
+        {
+            if (!StaleObjectName().IsMatch(Path.GetFileName(file)) || keep.Contains(Path.GetFullPath(file)))
+                continue;
+            try { File.Delete(file); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    [GeneratedRegex(@"^.+\.[0-9a-f]{16}\.o(\.log)?$")]
+    private static partial Regex StaleObjectName();
+
+    /// <summary>The project's headers and the API's: a script's object is out of date when one of them changes.</summary>
+    private static string HeadersKey(Project project, string engineDirectory)
+    {
+        IEnumerable<string> engine = new[] { Path.Combine(engineDirectory, "Scripting", "include"), Path.Combine(engineDirectory, "Scripting", "src") }
+            .Where(Directory.Exists)
+            .SelectMany(d => Directory.EnumerateFiles(d, "*.h*"));
+        var text = new System.Text.StringBuilder();
+        foreach (string header in Files(project, "*.h").Concat(Files(project, "*.hpp")).Concat(engine).Order(StringComparer.Ordinal))
+            text.Append(header).Append('\n').Append(File.ReadAllText(header)).Append('\n');
+        return Hash(text.ToString());
+    }
+
+    private static string Hash(string text) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
 
     /// <summary>Runs the compiler: its exit code and output, or why it did not start.</summary>
     private static (int ExitCode, string Output, string? StartError) RunCompiler(string compiler, List<string> arguments)

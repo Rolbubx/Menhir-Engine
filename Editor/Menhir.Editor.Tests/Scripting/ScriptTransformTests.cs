@@ -24,6 +24,48 @@ public sealed class ScriptTransformTests : IDisposable
     private ScriptCompileResult Compile(Project project) =>
         ScriptCompiler.CompileLibrary(project, Engine, Path.Combine(_root, "lib" + ScriptCompiler.LibraryExtension), noAudio: true);
 
+    private IEnumerable<string> Objects() => Directory.EnumerateFiles(_root, "*.o").Order(StringComparer.Ordinal);
+
+    [Fact]
+    public void CompiledScripts_AreKept_SoNothingIsCompiledAgain()
+    {
+        Project project = ProjectWith("Hero.c", "MH_START() { }");
+        Assert.True(Compile(project).Success);
+        string[] objects = Objects().ToArray();
+        Assert.NotEmpty(objects);
+        DateTime[] written = objects.Select(File.GetLastWriteTimeUtc).ToArray();
+        DateTime library = File.GetLastWriteTimeUtc(Path.Combine(_root, "lib" + ScriptCompiler.LibraryExtension));
+        Thread.Sleep(1100);
+
+        Assert.True(Compile(project).Success);
+        Assert.Equal(objects, Objects());
+        Assert.Equal(written, objects.Select(File.GetLastWriteTimeUtc));
+        Assert.Equal(library, File.GetLastWriteTimeUtc(Path.Combine(_root, "lib" + ScriptCompiler.LibraryExtension)));
+    }
+
+    [Fact]
+    public void ChangingOneScript_CompilesOnlyThatOne()
+    {
+        Project project = ProjectWith("Hero.c", "MH_START() { }");
+        File.WriteAllText(Path.Combine(project.Assets.AssetsDirectory, "Enemy.c"), "MH_START() { }");
+        Assert.True(Compile(project).Success);
+        Dictionary<string, DateTime> before = Objects().ToDictionary(o => o, File.GetLastWriteTimeUtc);
+        Thread.Sleep(1100);
+
+        File.WriteAllText(Path.Combine(project.Assets.AssetsDirectory, "Hero.c"), "MH_START() { int changed = 1; (void)changed; }");
+        Assert.True(Compile(project).Success);
+        string[] after = Objects().ToArray();
+        string[] kept = after.Where(before.ContainsKey).ToArray();
+        Assert.All(kept, o => Assert.Equal(before[o], File.GetLastWriteTimeUtc(o)));
+        Assert.Single(after.Where(o => !before.ContainsKey(o)));
+        Assert.Single(before.Keys.Where(o => !after.Contains(o)));
+        Assert.Contains(after, o => Path.GetFileName(o).StartsWith("Enemy-"));
+    }
+
+    [Fact]
+    public void ANewProject_IgnoresTheLibFolderInGit() =>
+        Assert.Contains("lib/", File.ReadAllText(Path.Combine(Project.Create(_root, "Ignored").RootPath, ".gitignore")));
+
     [Theory]
     [InlineData("MH_START() { }", true)]
     [InlineData("MH_VARS { int a; };", true)]

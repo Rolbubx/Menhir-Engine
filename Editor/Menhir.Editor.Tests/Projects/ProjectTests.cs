@@ -20,7 +20,7 @@ public sealed class ProjectTests : IDisposable
         Assert.Equal("My Game", project.Name);
         Assert.True(File.Exists(Path.Combine(project.RootPath, "ProjectSettings", "ProjectSettings.json")));
         Assert.True(Directory.Exists(Path.Combine(project.RootPath, "Cache")));
-        Assert.Equal("Cache/\nBuild/\n", File.ReadAllText(Path.Combine(project.RootPath, ".gitignore")));
+        Assert.Equal("Cache/\nBuild/\nlib/\n",File.ReadAllText(Path.Combine(project.RootPath, ".gitignore")));
 
         string scene = File.ReadAllText(Path.Combine(project.RootPath, "Assets", "Scenes", "Main.scene"));
         var warnings = new List<string>();

@@ -7,7 +7,7 @@ namespace Menhir.Editor.Tests.Lighting;
 /// <summary>The Hillaire model (the Nishita one is in <see cref="NishitaSkyTests"/>).</summary>
 public class SkyModelTests
 {
-    private static readonly ProceduralSkybox Sky = new();
+    private static readonly ProceduralSkybox Sky = new() { Model = AtmosphereModel.Hillaire };
     private static readonly Vector3 Noon = Vector3.UnitY;
 
     private static Vector3 Dir(float x, float y, float z) => Vector3.Normalize(new Vector3(x, y, z));

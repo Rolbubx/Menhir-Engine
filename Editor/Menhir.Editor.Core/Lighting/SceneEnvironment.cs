@@ -1,5 +1,6 @@
 using System.Numerics;
 using Menhir.Editor.PostProcessing;
+using Menhir.Editor.Projects;
 using Menhir.Editor.Scenes;
 
 namespace Menhir.Editor.Lighting;
@@ -71,16 +72,17 @@ public sealed class SceneEnvironment
 
     public required PostProcessStack PostProcessing { get; init; }
 
-    public static SceneEnvironment Gather(Scene scene) => Gather([scene]);
+    public static SceneEnvironment Gather(Scene scene, RenderPipeline pipeline = RenderPipeline.Universal) => Gather([scene], pipeline);
 
     /// <summary>
     /// Several loaded scenes (Play mode, the game): the sky and post-processing come from the first
     /// (active) one; lights from all, the sun being the first directional light in load order.
     /// </summary>
-    public static SceneEnvironment Gather(IReadOnlyList<Scene> scenes)
+    public static SceneEnvironment Gather(IReadOnlyList<Scene> scenes, RenderPipeline pipeline = RenderPipeline.Universal)
     {
         Scene active = scenes[0];
-        ProceduralSkybox sky = Find<ProceduralSkybox>(active) ?? new ProceduralSkybox();
+        // The pipeline decides which sky it renders (Universal: Hillaire without clouds).
+        ProceduralSkybox sky = (Find<ProceduralSkybox>(active) ?? new ProceduralSkybox()).ForPipeline(pipeline);
 
         Vector3 toSun = SkyModel.DefaultToSun;
         Vector3 sunColor = Vector3.Zero;

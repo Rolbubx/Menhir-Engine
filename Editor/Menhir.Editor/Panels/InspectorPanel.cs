@@ -4,6 +4,7 @@ using ImGuiNET;
 using Menhir.Editor.Assets;
 using Menhir.Editor.Commands;
 using Menhir.Editor.Inspector;
+using Menhir.Editor.Projects;
 using Menhir.Editor.Inspection;
 using Menhir.Editor.Mathematics;
 using Menhir.Editor.PostProcessing;
@@ -105,7 +106,8 @@ public sealed class InspectorPanel : EditorPanel
                 if (open)
                 {
                     ImGui.BeginDisabled(active == false);
-                    ComponentDrawer.Draw(component, _context.Execute, _context.Project?.Assets);
+                    ComponentDrawer.Draw(component, _context.Execute, _context.Project?.Assets,
+                        _context.Project?.Settings.Pipeline ?? RenderPipeline.Universal);
                     ImGui.EndDisabled();
                 }
             }

@@ -35,7 +35,7 @@ The editor starts on the **Hub**:
 - **Projects**: click a recent project to open it (right-click to remove it from the list); the
   `Samples/Sandbox` project is listed when the editor runs from this repository. Or open a project
   folder (**Project's dir**, one that contains `Assets/`). Opening from a remote is not available yet.
-- **New Project**: project type (for now, *Menhir Universal Pipeline*), name, the folder to create it in,
+- **New Project**: project type (*Menhir Universal Pipeline*, or *Menhir Super Definition Pipeline*, see below), name, the folder to create it in,
   and an optional remote (`http://...`). With a remote, choose what happens to collaborators when you quit
   and how files are sent to them. These choices are saved in `ProjectSettings/ProjectSettings.json`;
   remote collaboration itself is not implemented yet (see [Docs/ProjectRemote.md](Docs/ProjectRemote.md)).
@@ -165,6 +165,7 @@ The viewport renders like URP: scenes are lit and drawn in HDR, then post-proces
 - **Procedural Skybox** component: Unity's Skybox/Procedural (Rayleigh and Mie scattering), with the
   same settings and defaults (sun disk, sun size and convergence, atmosphere thickness, sky tint, ground
   color, exposure). The sky also gives the ambient light. Scenes without one use the defaults.
+  Nishita and the clouds belong to the Super Definition Pipeline (MSDP); the Universal one keeps the Hillaire sky, without clouds (a project can switch in Project Settings, the scenes keep their settings).
   Its **Model** picks the atmosphere: *Hillaire* (the Unity-like sky above, with ozone and multiple scattering) or
   *Nishita* (the default, the Solcite engine's sky: single scattering with an adjustable planet, air and haze, the
   camera's altitude, stars, a faint night ambient light, and sunlight that the air reddens and dims: the sun's light

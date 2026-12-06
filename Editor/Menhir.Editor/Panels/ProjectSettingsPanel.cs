@@ -41,7 +41,8 @@ public sealed class ProjectSettingsPanel : EditorPanel
         ImGui.PushFont(EditorFonts.Bold);
         ImGui.TextUnformatted(project.Name);
         ImGui.PopFont();
-        ImGui.TextDisabled($"{ProjectTemplates.Find(settings.Type)?.DisplayName ?? settings.Type}  ·  {project.RootPath}");
+        ImGui.TextDisabled(project.RootPath);
+        DrawPipeline(settings);
         if (settings.Remote is { } remote)
             ImGui.TextDisabled($"Remote: {remote.Url} (not available yet)");
 
@@ -101,6 +102,27 @@ public sealed class ProjectSettingsPanel : EditorPanel
                 _dirty = false;
             }
         }
+    }
+
+    /// <summary>The project's renderer (its template): switching is allowed, scenes keep their sky settings for either one.</summary>
+    private void DrawPipeline(ProjectSettings settings)
+    {
+        string current = ProjectTemplates.Find(settings.Type)?.DisplayName ?? settings.Type;
+        ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X);
+        if (!ImGui.BeginCombo("##pipeline", current))
+            return;
+        foreach (ProjectTemplate template in ProjectTemplates.All)
+        {
+            bool selected = template.Id == settings.Type;
+            if (ImGui.Selectable(template.DisplayName, selected) && !selected)
+            {
+                settings.Type = template.Id;
+                _dirty = true;
+            }
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip(template.Description);
+        }
+        ImGui.EndCombo();
     }
 
     /// <summary>The Input Manager: one collapsible entry per axis or button, like Unity's.</summary>

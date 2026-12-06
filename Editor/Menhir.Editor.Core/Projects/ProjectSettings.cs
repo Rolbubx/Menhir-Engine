@@ -12,6 +12,10 @@ public sealed class ProjectSettings
     /// <summary>Id of the <see cref="ProjectTemplate"/> the project was created from.</summary>
     public string Type { get; set; } = ProjectTemplates.UniversalPipeline.Id;
 
+    /// <summary>The renderer of the project (from its <see cref="Type"/>; an unknown type is the Universal one).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public RenderPipeline Pipeline => ProjectTemplates.Find(Type)?.Pipeline ?? RenderPipeline.Universal;
+
     /// <summary>Set when the project is shared through a remote.</summary>
     public ProjectRemoteSettings? Remote { get; set; }
 

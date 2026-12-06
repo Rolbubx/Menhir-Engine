@@ -2,6 +2,7 @@ using System.Numerics;
 using Menhir.Editor.Lighting;
 using Menhir.Editor.Mathematics;
 using Menhir.Editor.PostProcessing;
+using Menhir.Editor.Projects;
 using Menhir.Editor.Scenes;
 
 namespace Menhir.Editor.Tests.Lighting;
@@ -48,11 +49,33 @@ public class SceneEnvironmentTests
             return scene; // no sky component: the default one, Nishita
         }
 
-        Vector3 noon = SceneEnvironment.Gather(Build(-90)).SunColor;
+        const RenderPipeline msdp = RenderPipeline.SuperDefinition;
+        Vector3 noon = SceneEnvironment.Gather(Build(-90), msdp).SunColor;
         Assert.True(noon.X < 2f && noon.X > 0.5f, $"the air dims the noon sun a little ({noon})");
         Assert.True(noon.X > noon.Z, "and takes more of the blue than the red");
 
-        Assert.Equal(Vector3.Zero, SceneEnvironment.Gather(Build(90)).SunColor); // pointing up: the sun is under the ground
+        Assert.Equal(Vector3.Zero, SceneEnvironment.Gather(Build(90), msdp).SunColor); // pointing up: the sun is under the ground
+
+        // The Universal pipeline has the Hillaire sky: it does not tint the sun.
+        Assert.Equal(new Vector3(2), SceneEnvironment.Gather(Build(-90)).SunColor);
+    }
+
+    [Fact]
+    public void UniversalPipeline_RendersTheHillaireSkyWithoutClouds_TheSuperDefinitionOneKeepsTheSettings()
+    {
+        var scene = new Scene();
+        scene.CreateEntity("Sky").Components.Add(new ProceduralSkybox { Model = AtmosphereModel.Nishita, Clouds = true });
+
+        ProceduralSkybox universal = SceneEnvironment.Gather(scene).Sky;
+        Assert.Equal(AtmosphereModel.Hillaire, universal.Model);
+        Assert.False(universal.Clouds);
+
+        ProceduralSkybox superDefinition = SceneEnvironment.Gather(scene, RenderPipeline.SuperDefinition).Sky;
+        Assert.Equal(AtmosphereModel.Nishita, superDefinition.Model);
+        Assert.True(superDefinition.Clouds);
+
+        // The component itself is not changed: the scene keeps the settings for when the project switches pipeline.
+        Assert.True(scene.Entities.Single(e => e.Name == "Sky").GetComponent<ProceduralSkybox>()!.Clouds);
     }
 
     [Fact]

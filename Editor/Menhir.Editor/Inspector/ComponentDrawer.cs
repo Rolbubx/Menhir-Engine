@@ -6,6 +6,7 @@ using Menhir.Editor.Commands;
 using Menhir.Editor.Inspection;
 using Menhir.Editor.Mathematics;
 using Menhir.Editor.PostProcessing;
+using Menhir.Editor.Projects;
 using Menhir.Editor.Scenes;
 using Menhir.Editor.UI;
 
@@ -41,17 +42,22 @@ public static class ComponentDrawer
     }
 
     /// <param name="assets">The project's assets, for texture fields (null: none to pick from).</param>
-    public static void Draw(Component component, Action<ICommand> execute, AssetDatabase? assets) =>
-        Draw(component, (property, value) => execute(new SetPropertyCommand(component, property, value)), assets);
+    /// <param name="pipeline">The project's renderer: properties only the Super Definition Pipeline uses are hidden in the others.</param>
+    public static void Draw(Component component, Action<ICommand> execute, AssetDatabase? assets,
+        RenderPipeline pipeline = RenderPipeline.SuperDefinition) =>
+        Draw(component, (property, value) => execute(new SetPropertyCommand(component, property, value)), assets, pipeline);
 
     /// <summary>Draws the properties of any object; <paramref name="set"/> applies an edit.</summary>
-    public static void Draw(object target, Action<PropertyInfo, object?> set, AssetDatabase? assets)
+    public static void Draw(object target, Action<PropertyInfo, object?> set, AssetDatabase? assets,
+        RenderPipeline pipeline = RenderPipeline.SuperDefinition)
     {
         if (!PropertyTable.Begin("##properties"))
             return;
 
         foreach (PropertyInfo property in InspectableProperties.Get(target.GetType()))
         {
+            if (pipeline != RenderPipeline.SuperDefinition && property.GetCustomAttribute<SuperDefinitionOnlyAttribute>() != null)
+                continue;
             PropertyTable.Row(InspectableProperties.NicifyName(property.Name),
                 property.GetCustomAttribute<TooltipAttribute>()?.Text);
             ImGui.PushID(property.Name);

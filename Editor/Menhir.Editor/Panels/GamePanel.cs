@@ -95,7 +95,7 @@ public sealed class GamePanel : EditorPanel, IDisposable
         _target.Resize((int)(size.X * pixelScale.X), (int)(size.Y * pixelScale.Y));
         _sceneRenderer.Render(scenes, _target,
             new ViewParams(view.View, view.Projection, view.Position, view.FieldOfViewY, view.Near, view.Far), options,
-            _context.Project?.Settings.Rendering ?? DefaultRendering);
+            _context.Project?.Settings.Rendering ?? DefaultRendering, pipeline: _context.Project?.Settings.Pipeline ?? RenderPipeline.Universal);
         ImGui.Image(_target.ColorTexture, size, new Vector2(0, 1), new Vector2(1, 0));
 
         if (_play.IsPlaying && _play.IsPaused)

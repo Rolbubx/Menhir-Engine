@@ -69,11 +69,12 @@ public sealed class ViewportPanel : EditorPanel, IDisposable
         Vector2 pixelScale = ImGui.GetIO().DisplayFramebufferScale;
         _target.Resize((int)(size.X * pixelScale.X), (int)(size.Y * pixelScale.Y));
         RenderingSettings rendering = _context.Project?.Settings.Rendering ?? DefaultRendering;
+        RenderPipeline pipeline = _context.Project?.Settings.Pipeline ?? RenderPipeline.Universal;
         if (_playScenes() is { } playing)
-            _sceneRenderer.Render(playing, _target, _camera.GetViewParams(size.X / size.Y), _options, rendering);
+            _sceneRenderer.Render(playing, _target, _camera.GetViewParams(size.X / size.Y), _options, rendering, pipeline: pipeline);
         else
             _sceneRenderer.Render(_context.ActiveScene, _target, _camera.GetViewParams(size.X / size.Y), _options, rendering,
-                _context.SelectedEntityId);
+                _context.SelectedEntityId, pipeline);
 
         // GL textures start at the bottom-left, ImGui images at the top-left: flip V.
         ImGui.Image(_target.ColorTexture, size, new Vector2(0, 1), new Vector2(1, 0));

@@ -46,15 +46,15 @@ public sealed class SceneRenderer : IDisposable
     /// <param name="settings">The project's pipeline settings (shadows).</param>
     /// <param name="selectedEntityId">Entity drawn with a selection outline, 0 for none.</param>
     public void Render(Scene scene, IRenderTarget target, in ViewParams view, ViewportOptions options,
-        RenderingSettings settings, long selectedEntityId = 0) =>
-        Render([scene], target, view, options, settings, selectedEntityId);
+        RenderingSettings settings, long selectedEntityId = 0, RenderPipeline pipeline = RenderPipeline.Universal) =>
+        Render([scene], target, view, options, settings, selectedEntityId, pipeline);
 
     /// <summary>Draws several scenes together (Play mode with additive loads), lit by their combined environment.</summary>
     /// <param name="selectedEntityId">Entity of the first scene drawn with a selection outline, 0 for none.</param>
     public void Render(IReadOnlyList<Scene> scenes, IRenderTarget target, in ViewParams view, ViewportOptions options,
-        RenderingSettings settings, long selectedEntityId = 0)
+        RenderingSettings settings, long selectedEntityId = 0, RenderPipeline pipeline = RenderPipeline.Universal)
     {
-        SceneEnvironment environment = SceneEnvironment.Gather(scenes);
+        SceneEnvironment environment = SceneEnvironment.Gather(scenes, pipeline);
 
         var draws = new List<MeshDraw>();
         var casters = new List<MeshDraw>();

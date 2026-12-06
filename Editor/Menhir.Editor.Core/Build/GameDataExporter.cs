@@ -32,7 +32,7 @@ public static class GameDataExporter
     /// <param name="loadModel">A model asset's mesh; throws (InvalidData, NotSupported, IO) when it cannot be imported.</param>
     public static byte[] Export(string title, IReadOnlyList<BuildScene> scenes, RenderingSettings rendering,
         BuildSettings build, Func<Guid, ImageData?> loadTexture, Func<Guid, MeshData> loadModel, List<string> warnings,
-        InputSettings? input = null)
+        InputSettings? input = null, RenderPipeline pipeline = RenderPipeline.Universal)
     {
         if (scenes.Count == 0)
             throw new ArgumentException("A build needs at least one scene.", nameof(scenes));
@@ -43,7 +43,7 @@ public static class GameDataExporter
         var meshes = new Meshes(file, loadModel);
         var textures = new Dictionary<object, uint>(); // FilmGrainType or texture Guid -> chunk id
         for (int i = 0; i < scenes.Count; i++)
-            file.Add(BinChunk.Scene, (uint)i, SceneChunk(scenes[i], scenes, meshes, textures, file, loadTexture, warnings));
+            file.Add(BinChunk.Scene, (uint)i, SceneChunk(scenes[i], scenes, meshes, textures, file, loadTexture, warnings, pipeline));
         return file.ToArray();
     }
 
@@ -142,10 +142,10 @@ public static class GameDataExporter
     }
 
     private static byte[] SceneChunk(BuildScene buildScene, IReadOnlyList<BuildScene> allScenes, Meshes meshes, Dictionary<object, uint> textures,
-        BinChunkWriter file, Func<Guid, ImageData?> loadTexture, List<string> warnings)
+        BinChunkWriter file, Func<Guid, ImageData?> loadTexture, List<string> warnings, RenderPipeline pipeline)
     {
         Scene scene = buildScene.Scene;
-        SceneEnvironment environment = SceneEnvironment.Gather(scene);
+        SceneEnvironment environment = SceneEnvironment.Gather(scene, pipeline);
         var w = new ChunkWriter();
         w.String(buildScene.Name);
 

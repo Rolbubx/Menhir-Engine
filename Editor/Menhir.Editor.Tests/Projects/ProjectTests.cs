@@ -58,6 +58,20 @@ public sealed class ProjectTests : IDisposable
     }
 
     [Fact]
+    public void Pipeline_FollowsTheProjectType()
+    {
+        Project universal = Project.Create(_root, "A");
+        Assert.Equal(RenderPipeline.Universal, universal.Settings.Pipeline);
+
+        Project msdp = Project.Create(_root, "B", ProjectTemplates.SuperDefinitionPipeline);
+        Assert.Equal(ProjectTemplates.SuperDefinitionPipeline.Id, msdp.Settings.Type);
+        Assert.Equal(RenderPipeline.SuperDefinition, msdp.Settings.Pipeline);
+        Assert.Contains(ProjectTemplates.SuperDefinitionPipeline, ProjectTemplates.All);
+
+        Assert.Equal(RenderPipeline.Universal, new ProjectSettings { Type = "Unknown" }.Pipeline);
+    }
+
+    [Fact]
     public void Create_DefaultsToTheUniversalPipelineWithoutRemote()
     {
         Project project = Project.Create(_root, "Game");

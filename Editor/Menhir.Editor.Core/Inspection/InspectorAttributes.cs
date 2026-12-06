@@ -4,6 +4,13 @@ namespace Menhir.Editor.Inspection;
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class HideInInspectorAttribute : Attribute;
 
+/// <summary>
+/// The property only counts in the Menhir Super Definition Pipeline: other projects do not show it in the inspector
+/// (and the renderer ignores it).
+/// </summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class SuperDefinitionOnlyAttribute : Attribute;
+
 /// <summary>Shows a Vector4 property as a linear RGBA color picker.</summary>
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class ColorAttribute : Attribute;

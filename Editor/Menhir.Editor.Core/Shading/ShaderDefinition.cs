@@ -57,8 +57,14 @@ public sealed class ShaderDefinition
     /// <summary>GLSL declared before the surface function (helper functions).</summary>
     public string Functions { get; init; } = "";
 
-    /// <summary>GLSL body of the surface block.</summary>
+    /// <summary>GLSL body of the surface block (empty without one).</summary>
     public string Surface { get; init; } = "";
+
+    /// <summary>GLSL body of the screen block, a global shader (empty without one).</summary>
+    public string Screen { get; init; } = "";
+
+    public bool HasSurface { get; init; }
+    public bool HasScreen { get; init; }
 
     public bool Transparent => Mode == ShaderMode.Transparent;
 

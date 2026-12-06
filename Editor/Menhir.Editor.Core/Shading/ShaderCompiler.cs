@@ -30,11 +30,13 @@ public static partial class ShaderCompiler
     public const int MaxParams = 16;
     public const string DeclarationsMarker = "//@MSL_DECLARATIONS";
     public const string SurfaceMarker = "//@MSL_SURFACE";
+    public const string ScreenDeclarationsMarker = "//@MSL_SCREEN_DECLARATIONS";
+    public const string ScreenMarker = "//@MSL_SCREEN";
 
     private static readonly string[] Reserved =
     [
         "albedo", "alpha", "metallic", "smoothness", "emission", "worldPos", "normal", "viewDir", "time",
-        "uShader", "uParam", "uTime", "main", "void", "float", "int", "bool", "vec2", "vec3", "vec4", "mat2", "mat3", "mat4",
+        "uShader", "uParam", "uTime", "color", "uv", "resolution", "main", "void", "float", "int", "bool", "vec2", "vec3", "vec4", "mat2", "mat3", "mat4",
         "if", "else", "for", "while", "do", "return", "break", "continue", "discard", "struct", "const", "in", "out",
         "inout", "uniform", "true", "false", "switch", "case", "default", "sampler2D", "layout", "varying", "attribute",
     ];
@@ -51,7 +53,7 @@ public static partial class ShaderCompiler
         float cutoff = 0.5f;
         var parameters = new List<ShaderParam>();
         var functions = new StringBuilder();
-        string? surface = null;
+        string? surface = null, screen = null;
         bool named = false, hasMode = false;
 
         int pos = 0, line = 1;
@@ -68,7 +70,7 @@ public static partial class ShaderCompiler
 
             switch (word)
             {
-                case "functions" or "surface":
+                case "functions" or "surface" or "screen":
                     SkipTrivia(source, ref pos, ref line);
                     if (pos >= source.Length || source[pos] != '{')
                         throw new ShaderCompileException($"'{word}' needs a block: {word} {{ ... }}", line);
@@ -78,6 +80,12 @@ public static partial class ShaderCompiler
                         if (surface != null)
                             throw new ShaderCompileException("there can be only one surface block", startLine);
                         surface = body;
+                    }
+                    else if (word == "screen")
+                    {
+                        if (screen != null)
+                            throw new ShaderCompileException("there can be only one screen block", startLine);
+                        screen = body;
                     }
                     else
                         functions.AppendLine(body);
@@ -112,8 +120,8 @@ public static partial class ShaderCompiler
             }
         }
 
-        if (surface == null)
-            throw new ShaderCompileException("the shader has no surface block", 0);
+        if (surface == null && screen == null)
+            throw new ShaderCompileException("the shader has no surface block (nor a screen block)", 0);
         return new ShaderDefinition
         {
             Name = name,
@@ -121,7 +129,10 @@ public static partial class ShaderCompiler
             Cutoff = cutoff,
             Params = parameters,
             Functions = functions.ToString(),
-            Surface = surface,
+            Surface = surface ?? "",
+            Screen = screen ?? "",
+            HasSurface = surface != null,
+            HasScreen = screen != null,
         };
     }
 
@@ -173,6 +184,31 @@ public static partial class ShaderCompiler
         return fragment
             .Replace(DeclarationsMarker, declarations.ToString().TrimEnd())
             .Replace(SurfaceMarker, dispatch.ToString());
+    }
+
+    /// <summary>
+    /// Compiles a global shader (its screen block) into the post-processing's uber pass: <c>Screen_1</c> runs last,
+    /// on the displayed color (0-1, gamma encoded), so it sees the image as the player does.
+    /// </summary>
+    public static string BundleScreen(ShaderDefinition shader)
+    {
+        string fragment = PostProcessShaders.Uber;
+        if (!fragment.Contains(ScreenDeclarationsMarker) || !fragment.Contains(ScreenMarker))
+            throw new InvalidOperationException("the uber shader lost its shader language markers");
+
+        var declarations = new StringBuilder();
+        declarations.AppendLine($"uniform vec4 uParam[{MaxParams}];");
+        declarations.AppendLine($"// {shader.Name}");
+        declarations.Append(shader.Functions);
+        declarations.AppendLine("void Screen_1(inout vec3 color, vec2 uv, vec2 resolution, float time)");
+        declarations.AppendLine("{");
+        foreach (ShaderParam param in shader.Params)
+            declarations.AppendLine("    " + param.Declaration);
+        declarations.AppendLine(shader.Screen);
+        declarations.AppendLine("}");
+        return fragment
+            .Replace(ScreenDeclarationsMarker, declarations.ToString().TrimEnd())
+            .Replace(ScreenMarker, "Screen_1(encoded, vUV, uScreenSize, uTime);\n            encoded = clamp(encoded, 0.0, 1.0);");
     }
 
     private static string Float(float value) =>

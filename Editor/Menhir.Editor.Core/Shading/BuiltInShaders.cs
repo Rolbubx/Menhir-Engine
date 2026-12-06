@@ -6,6 +6,7 @@ public static class BuiltInShaders
     public const string StandardFile = "Standard.mshader";
     public const string TransparentFile = "Transparent.mshader";
     public const string GlowFile = "Glow.mshader";
+    public const string ScreenGradeFile = "ScreenGrade.mshader";
 
     /// <summary>The Mesh Renderer's own look, with a tint and an emission on top.</summary>
     public const string Standard = """
@@ -60,10 +61,29 @@ public static class BuiltInShaders
         }
         """;
 
+    /// <summary>A global shader (screen block): put it in a Global Shader component to change the whole image.</summary>
+    public const string ScreenGrade = """
+        // Menhir global shader: saturation, contrast and a tint over the whole image.
+        // Inputs: color (read and write, the displayed 0-1 color), uv, resolution, time.
+        shader "Menhir/Screen Grade"
+
+        param float Saturation = 1 range 0 2
+        param float Contrast = 1 range 0.5 2
+        param color Tint = 1 1 1 1
+
+        screen {
+            float gray = dot(color, vec3(0.299, 0.587, 0.114));
+            color = mix(vec3(gray), color, Saturation);
+            color = (color - 0.5) * Contrast + 0.5;
+            color *= Tint.rgb;
+        }
+        """;
+
     public static IEnumerable<(string File, string Source)> All =>
     [
         (StandardFile, Standard),
         (TransparentFile, Transparent),
         (GlowFile, Glow),
+        (ScreenGradeFile, ScreenGrade),
     ];
 }

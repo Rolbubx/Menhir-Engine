@@ -8,6 +8,7 @@ struct mh_post_state {
     GLuint coc_gaussian, coc_bokeh, dof_prefilter, dof_gaussian_blur, dof_gaussian_composite, dof_bokeh,
         dof_post_filter, dof_bokeh_composite, motion_blur, panini, bloom_prefilter, bloom_blur_h, bloom_blur_v,
         bloom_upsample, uber;
+    GLuint *screen_programs; /* uber passes with a global shader compiled in, by 1-based number; 0: not built yet */
     GLuint curve_texture, white_texture;
     uint32_t random;
 };
@@ -18,6 +19,9 @@ static void mh_post_init(mh_renderer *r)
     if (!p)
         exit(1);
     r->post = p;
+    p->screen_programs = calloc((size_t)r->data->screen_count + 1, sizeof(GLuint));
+    if (!p->screen_programs)
+        exit(1);
     const char *v = mh_shader_PostProcessShaders_FullscreenVertex;
     p->coc_gaussian = mh_program(v, mh_shader_PostProcessShaders_CocGaussian, "CocGaussian");
     p->coc_bokeh = mh_program(v, mh_shader_PostProcessShaders_CocBokeh, "CocBokeh");
@@ -252,7 +256,18 @@ static mh_rt *mh_bloom(mh_renderer *r, GLuint source, const mh_post *s)
 static void mh_uber(mh_renderer *r, GLuint source, const mh_rt *bloom, const mh_post *s)
 {
     struct mh_post_state *p = r->post;
-    mh_use(p->uber);
+    GLuint program = p->uber;
+    if (s->screen > 0) {
+        /* A Menhir global shader: the uber pass with its screen block compiled in (built when first needed). */
+        if (!p->screen_programs[s->screen])
+            p->screen_programs[s->screen] =
+                mh_program(mh_shader_PostProcessShaders_FullscreenVertex, r->data->screen_fragments[s->screen - 1], "global shader");
+        program = p->screen_programs[s->screen];
+    }
+    mh_use(program);
+    mh_set_f("uTime", (float)glfwGetTime());
+    if (s->screen > 0)
+        mh_set_v4v("uParam", s->screen_params, MH_MAX_SHADER_PARAMS);
     mh_set_texture("uSource", 0, source);
     mh_set_v2("uScreenSize", v2((float)r->width, (float)r->height));
 

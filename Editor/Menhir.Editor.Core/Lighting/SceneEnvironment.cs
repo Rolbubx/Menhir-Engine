@@ -72,6 +72,9 @@ public sealed class SceneEnvironment
 
     public required PostProcessStack PostProcessing { get; init; }
 
+    /// <summary>The scene's Global Shader component (a Menhir shader over the whole image), if it has one with a shader.</summary>
+    public GlobalShader? GlobalShader { get; init; }
+
     public static SceneEnvironment Gather(Scene scene, RenderPipeline pipeline = RenderPipeline.Universal) => Gather([scene], pipeline);
 
     /// <summary>
@@ -137,6 +140,7 @@ public sealed class SceneEnvironment
             AmbientBottom = bottom,
             AdditionalLights = additional,
             PostProcessing = GatherPostProcessing(active),
+            GlobalShader = active.Entities.SelectMany(e => e.Components.OfType<GlobalShader>()).FirstOrDefault(g => g.Shader != null),
         };
     }
 

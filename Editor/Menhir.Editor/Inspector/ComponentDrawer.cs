@@ -68,8 +68,8 @@ public static class ComponentDrawer
             ImGui.PopID();
         }
 
-        if (target is MeshRenderer { Shader: { } shaderGuid } meshRenderer && assets != null)
-            DrawShaderParams(meshRenderer, shaderGuid, set, assets);
+        if (target is IShaderUser { Shader: { } shaderGuid } shaderUser && assets != null)
+            DrawShaderParams(shaderUser, shaderGuid, set, assets);
 
         PropertyTable.End();
     }
@@ -77,7 +77,7 @@ public static class ComponentDrawer
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AssetDatabase, ShaderCatalog> ShaderCatalogs = new();
 
     /// <summary>The params of the Mesh Renderer's Menhir shader (its <c>param</c> lines), under the other properties.</summary>
-    private static void DrawShaderParams(MeshRenderer renderer, Guid shaderGuid, Action<PropertyInfo, object?> set, AssetDatabase assets)
+    private static void DrawShaderParams(IShaderUser renderer, Guid shaderGuid, Action<PropertyInfo, object?> set, AssetDatabase assets)
     {
         ShaderCatalog catalog = ShaderCatalogs.GetValue(assets, db => new ShaderCatalog(guid =>
             db.FindByGuid(guid) is { IsFolder: false } entry ? db.ToAbsolutePath(entry.Path) : null));
@@ -89,7 +89,7 @@ public static class ComponentDrawer
             return;
         }
 
-        PropertyInfo storage = typeof(MeshRenderer).GetProperty(nameof(MeshRenderer.ShaderParams))!;
+        PropertyInfo storage = renderer.GetType().GetProperty(nameof(IShaderUser.ShaderParams))!;
         foreach (ShaderParam param in shader.Params)
         {
             PropertyTable.Row(InspectableProperties.NicifyName(param.Name));

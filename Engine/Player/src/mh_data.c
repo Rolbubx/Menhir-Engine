@@ -88,6 +88,8 @@ static void mh_data_open(mh_data *data, const char *path)
     data->shader_fragment = NULL;
     data->shader_count = 0;
     data->shader_modes = NULL;
+    data->screen_count = 0;
+    data->screen_fragments = NULL;
     data->file = fopen(path, "rb");
     if (!data->file)
         mh_fatal("cannot open the data file %s", path);
@@ -156,6 +158,10 @@ static void mh_load_shaders(mh_data *data)
         free(mh_string(&r)); /* the name, for tools */
         data->shader_modes[i] = (int)mh_u32(&r);
     }
+    data->screen_count = mh_count(&r, 4);
+    data->screen_fragments = mh_alloc(sizeof(char *) * (size_t)(data->screen_count + 1));
+    for (int i = 0; i < data->screen_count; i++)
+        data->screen_fragments[i] = mh_string(&r);
     free(bytes);
 }
 
@@ -451,6 +457,18 @@ static void mh_load_scene(mh_data *data, int index, mh_scene *scene)
             } else
                 value->text = mh_string(&r);
         }
+    }
+
+    scene->post.screen = (int)mh_u32(&r);
+    if (scene->post.screen != 0) {
+        if (scene->post.screen < 0 || scene->post.screen > data->screen_count)
+            mh_fatal("%s", "the scene refers to a missing global shader");
+        uint32_t params = mh_u32(&r);
+        if (params > MH_MAX_SHADER_PARAMS || params > (r.size - r.at) / 16)
+            mh_fatal("the %s chunk of the data file is cut off", r.what);
+        for (uint32_t p = 0; p < params; p++)
+            scene->post.screen_params[p] = mh_vec4(&r);
+        scene->post.screen_param_count = (int)params;
     }
 #undef MH_ENTITY_INDEX
     free(bytes);

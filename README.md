@@ -159,7 +159,7 @@ The viewport renders like URP: scenes are lit and drawn in HDR, then post-proces
   shaded with URP Lit's BRDF. Its **Shader** field takes a **Menhir shader** (`.mshader`, see below).
 - **Menhir shaders** ([Docs/Shaders.md](Docs/Shaders.md)): a GLSL-like language for the surface of an object
   (`param` lines such as `Opacity`, a `surface { }` block that sets `albedo`, `alpha`, `metallic`, `smoothness`,
-  `emission`; opaque, cutout or transparent modes). New projects get `Standard`, `Transparent` and `Glow` in
+  `emission`; opaque, cutout or transparent modes), and **global shaders** (`screen { }` block, a **Global Shader** component) that change the whole image. New projects get `Standard`, `Transparent` and `Glow` in
   `Assets/Shaders`. **File → Build** compiles the shaders the game uses into its mesh shader (a shader with an
   error fails the build, with its file and line); the editor does the same live.
 - **Models**: `.obj` and glTF 2.0 (`.gltf` with embedded or external buffers, `.glb`) files in `Assets/` are

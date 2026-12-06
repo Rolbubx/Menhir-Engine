@@ -43,6 +43,7 @@ shader the scenes use (a shader that does not compile fails the build), and writ
 |-------|-|
 | `string` fragment | The mesh fragment shader (GLSL 3.30) with every shader compiled in: a `Surface_N` function each, called by `uShader` = N |
 | `u32` count, then per shader | `string` name, `u32` mode (0 opaque, 1 cutout, 2 transparent) |
+| `u32` count, then `string` × count | The global shaders: the post-processing uber pass with the shader's `screen` block compiled in |
 
 The player compiles `fragment` with the graphics driver when the renderer starts, instead of its built-in mesh shader.
 
@@ -96,6 +97,8 @@ The player compiles `fragment` with the graphics driver when the renderer starts
     name, `u32` kind and the value as the scene's JSON had it: 0 number (`string`, the number as written),
     1 boolean (`bool`), 2 string (`string`), 3 list of numbers (`u32` count, then a `string` per number). The game
     converts each value to its field's type (and warns when it does not fit), like Play mode.
+13. Global shader ([Shaders.md](Shaders.md)): `u32` number (0: none, else the 1-based index in the `SHDR` chunk's
+    global shaders) and, when not 0, `u32` param count then `vec4` × count.
 
 The game computes the rest each frame, like the editor: world matrices, the sun and the lights,
 the camera, shadow cascades and slices, and what depends on the window's size.

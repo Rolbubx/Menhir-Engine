@@ -467,6 +467,10 @@ public static class PostProcessShaders
         uniform vec4 uGrainScaleOffset;
 
         uniform float uDitherSeed;
+        uniform float uTime;
+
+        // A Menhir global shader (screen block, see ShaderCompiler.BundleScreen) is compiled in here; otherwise a comment.
+        //@MSL_SCREEN_DECLARATIONS
 
         out vec4 fragColor;
         """ + Bicubic + """
@@ -722,6 +726,7 @@ public static class PostProcessShaders
             // Gamma encoding for the 8-bit display buffer, dithered against banding.
             vec3 encoded = pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2));
             encoded += (Hash(vUV * uScreenSize + uDitherSeed) - 0.5) / 255.0;
+            //@MSL_SCREEN
             fragColor = vec4(encoded, 1.0);
         }
         """;

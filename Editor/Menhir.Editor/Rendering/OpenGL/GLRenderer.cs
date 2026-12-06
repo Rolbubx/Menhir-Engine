@@ -113,6 +113,9 @@ public sealed unsafe class GLRenderer : IRenderer
         _meshShader = program;
     }
 
+    public void SetScreenShader(string? fragment, Vector4[]? shaderParams) =>
+        _postProcessor.SetScreenShader(fragment, shaderParams);
+
     public IRenderTarget CreateRenderTarget(int width, int height) => new GLRenderTarget(_gl, width, height);
 
     public IMesh CreateMesh(MeshData data) => new GLMesh(_gl, data);

@@ -39,6 +39,13 @@ public interface IRenderer : IDisposable
     /// </summary>
     void SetMeshShader(string? fragment);
 
+    /// <summary>
+    /// Selects the global shader of the next <see cref="PostProcess"/>: the uber pass built by
+    /// <c>ShaderCompiler.BundleScreen</c> and the shader's param values by slot, or nulls for none.
+    /// Throws <see cref="InvalidOperationException"/> when it does not compile.
+    /// </summary>
+    void SetScreenShader(string? fragment, Vector4[]? shaderParams);
+
     /// <summary>Binds <paramref name="target"/>'s HDR buffer and clears it to <paramref name="clearColor"/> (linear).</summary>
     void BeginFrame(IRenderTarget target, in ViewParams view, SceneEnvironment environment, Vector3 clearColor);
 

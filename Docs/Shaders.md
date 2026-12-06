@@ -39,6 +39,34 @@ surface {                            // plain GLSL, the body of the surface func
 
 All of GLSL 3.30 works (`mix`, `pow`, `dot`, `if`, loops…); `return;` ends the surface early.
 
+## Global shaders (`screen` block)
+
+A shader with a `screen { }` block (instead of, or next to, `surface`) works on the **whole image**. Add a
+**Global Shader** component (Rendering) to an entity of the scene and pick the shader; the first one in the scene
+is used. The block runs last, after tonemapping, on the displayed picture:
+
+```
+shader "Menhir/Screen Grade"
+param float Saturation = 1 range 0 2
+param color Tint = 1 1 1 1
+screen {
+    float gray = dot(color, vec3(0.299, 0.587, 0.114));
+    color = mix(vec3(gray), color, Saturation);
+    color *= Tint.rgb;
+}
+```
+
+| Name | Type | |
+|------|------|-|
+| `color` | `vec3` | the displayed color (0-1, gamma encoded): read it, change it |
+| `uv` | `vec2` | position on the screen, 0-1 |
+| `resolution` | `vec2` | size of the image in pixels |
+| `time` | `float` | seconds since the start |
+| each `param` | its type | as in `surface` |
+
+`ScreenGrade` (saturation, contrast, tint) is in new projects. It is compiled into the post-processing's last
+pass, at build time like the others (`SHDR` chunk); a global shader without a screen block is ignored with a warning.
+
 ## Modes
 
 - `opaque`: alpha is ignored.

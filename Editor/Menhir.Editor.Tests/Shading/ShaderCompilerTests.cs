@@ -15,7 +15,7 @@ public class ShaderCompilerTests
         foreach ((string file, string source) in BuiltInShaders.All)
         {
             ShaderDefinition shader = ShaderCompiler.Parse(source, file);
-            Assert.NotEmpty(shader.Surface.Trim());
+            Assert.True(shader.HasSurface || shader.HasScreen);
         }
     }
 
@@ -136,6 +136,31 @@ public class ShaderCompilerTests
     }
 
     [Fact]
+    public void ScreenBlock_MakesAGlobalShader_AndSurfaceBecomesOptional()
+    {
+        ShaderDefinition shader = ShaderCompiler.Parse(BuiltInShaders.ScreenGrade, "g.mshader");
+
+        Assert.True(shader.HasScreen);
+        Assert.False(shader.HasSurface);
+        Assert.Contains("color *= Tint.rgb;", shader.Screen);
+        Assert.Throws<ShaderCompileException>(() => ShaderCompiler.Parse("param float color = 1\nscreen { }", "x.mshader"));
+    }
+
+    [Fact]
+    public void BundleScreen_CompilesTheScreenBlockIntoTheUberPass()
+    {
+        ShaderDefinition shader = ShaderCompiler.Parse(BuiltInShaders.ScreenGrade, "g.mshader");
+
+        string fragment = ShaderCompiler.BundleScreen(shader);
+
+        Assert.DoesNotContain(ShaderCompiler.ScreenDeclarationsMarker, fragment);
+        Assert.Contains("void Screen_1(inout vec3 color, vec2 uv, vec2 resolution, float time)", fragment);
+        Assert.Contains("float Saturation = uParam[0].x;", fragment);
+        Assert.Contains("Screen_1(encoded, vUV, uScreenSize, uTime);", fragment);
+        Assert.DoesNotContain("//@MSL_SCREEN", fragment);
+    }
+
+    [Fact]
     public void Bundle_WithoutShaders_IsTheDefaultSurface()
     {
         Assert.Equal(Shaders.MeshFragment, ShaderCompiler.Bundle([]));
@@ -252,6 +277,38 @@ public class ShaderCompilerTests
 
         Assert.Contains("Assets/Broken.mshader", error.Message);
         Assert.Contains("line 2", error.Message);
+    }
+
+    [Fact]
+    public void Export_AGlobalShader_IsWrittenInShdrAndReferencedByTheScene()
+    {
+        Guid guid = Guid.NewGuid();
+        var scene = new Scene();
+        scene.CreateEntity("Look").Components.Add(new GlobalShader { Shader = guid });
+
+        byte[] file = Export(scene, g => g == guid ? ("Assets/G.mshader", BuiltInShaders.ScreenGrade) : null);
+
+        List<Chunk> chunks = BinChunkReader.Read(file);
+        Chunk shaders = Assert.Single(chunks, c => c.Type == BinChunk.Shaders);
+        using var reader = new BinaryReader(new MemoryStream(shaders.Data));
+        ReadString(reader);                       // the mesh fragment shader
+        Assert.Equal(0u, reader.ReadUInt32());    // no mesh shaders
+        Assert.Equal(1u, reader.ReadUInt32());    // one global shader
+        Assert.Contains("void Screen_1(", ReadString(reader));
+    }
+
+    [Fact]
+    public void Export_AGlobalShaderWithoutScreenBlock_IsLeftOutWithAWarning()
+    {
+        Guid guid = Guid.NewGuid();
+        var scene = new Scene();
+        scene.CreateEntity("Look").Components.Add(new GlobalShader { Shader = guid });
+        var warnings = new List<string>();
+
+        byte[] file = Export(scene, _ => ("Assets/S.mshader", BuiltInShaders.Standard), warnings);
+
+        Assert.Contains(warnings, w => w.Contains("no screen block"));
+        Assert.DoesNotContain(BinChunkReader.Read(file), c => c.Type == BinChunk.Shaders);
     }
 
     [Fact]

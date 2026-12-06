@@ -33,7 +33,11 @@ internal sealed unsafe class GLPostProcessor : IDisposable
     private readonly GLShaderProgram _bloomBlurH;
     private readonly GLShaderProgram _bloomBlurV;
     private readonly GLShaderProgram _bloomUpsample;
-    private readonly GLShaderProgram _uber;
+    private GLShaderProgram _uber;
+    // Uber passes by fragment source: the default one, and one per global shader bundled so far.
+    private readonly Dictionary<string, GLShaderProgram> _uberPrograms = new();
+    private Vector4[]? _screenParams;
+    private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
 
     private readonly uint _curveTexture;
     private readonly uint _whiteTexture;
@@ -62,6 +66,7 @@ internal sealed unsafe class GLPostProcessor : IDisposable
         _bloomBlurV = Program(PostProcessShaders.BloomBlurV);
         _bloomUpsample = Program(PostProcessShaders.BloomUpsample);
         _uber = Program(PostProcessShaders.Uber);
+        _uberPrograms[PostProcessShaders.Uber] = _uber;
 
         _curveTexture = GLTextures.Create2D(gl, CurveSamples, 8, InternalFormat.R16f, PixelFormat.Red, PixelType.Float,
             wrap: TextureWrapMode.Repeat);
@@ -295,12 +300,35 @@ internal sealed unsafe class GLPostProcessor : IDisposable
 
     // ---- Uber -------------------------------------------------------------------------------
 
+    /// <summary>Selects the uber pass with a global shader compiled in (null: the plain one).</summary>
+    public void SetScreenShader(string? fragment, Vector4[]? shaderParams)
+    {
+        fragment ??= PostProcessShaders.Uber;
+        if (!_uberPrograms.TryGetValue(fragment, out GLShaderProgram? program))
+        {
+            program = new GLShaderProgram(_gl, PostProcessShaders.FullscreenVertex, fragment);
+            if (_uberPrograms.Count >= 4)
+                foreach ((string source, GLShaderProgram old) in _uberPrograms.ToArray())
+                    if (source != PostProcessShaders.Uber && old != _uber)
+                    {
+                        old.Dispose();
+                        _uberPrograms.Remove(source);
+                    }
+            _uberPrograms[fragment] = program;
+        }
+        _uber = program;
+        _screenParams = shaderParams;
+    }
+
     private void Uber(GLRenderTarget target, uint source, Entry? bloom, PostProcessStack stack, GLTexture? colorLookup)
     {
         GLShaderProgram u = _uber;
         u.Use();
         u.SetTexture("uSource", 0, source);
         u.Set("uScreenSize", new Vector2(target.Width, target.Height));
+        u.Set("uTime", (float)_clock.Elapsed.TotalSeconds);
+        if (_screenParams != null)
+            u.Set("uParam", _screenParams.AsSpan());
 
         u.Set("uBloomOn", bloom != null ? 1 : 0);
         u.SetTexture("uBloom", 1, bloom?.Texture ?? _whiteTexture);
@@ -375,11 +403,13 @@ internal sealed unsafe class GLPostProcessor : IDisposable
 
     public void Dispose()
     {
+        foreach (GLShaderProgram program in _uberPrograms.Values)
+            program.Dispose();
         foreach (GLShaderProgram program in new[]
                  {
                      _cocGaussian, _cocBokeh, _dofPrefilter, _dofGaussianBlur, _dofGaussianComposite, _dofBokeh,
                      _dofPostFilter, _dofBokehComposite, _motionBlur, _panini, _bloomPrefilter, _bloomBlurH, _bloomBlurV,
-                     _bloomUpsample, _uber,
+                     _bloomUpsample,
                  })
             program.Dispose();
         _pool.Dispose();

@@ -133,6 +133,8 @@ public sealed class SceneRenderer : IDisposable
         if (options.Grid)
             _renderer.DrawGrid();
 
+        ApplyGlobalShader(environment.GlobalShader);
+
         PostProcessStack stack = options.PostProcessing ? environment.PostProcessing : PostProcessStack.Empty;
         ITexture? lookup = stack.ColorLookup?.Texture is { } guid ? GetTexture(guid) : null;
         _renderer.PostProcess(stack, lookup);
@@ -141,6 +143,53 @@ public sealed class SceneRenderer : IDisposable
             GetMesh(selectedRenderer) is var (selectedMesh, _))
             _renderer.DrawOutline(selectedMesh, scenes[0].GetWorldMatrix(selected), SelectionColor);
         _renderer.EndFrame();
+    }
+
+    private ShaderDefinition? _screenShader;
+    private string? _screenFragment;
+    private bool _screenFailed;
+    private ShaderDefinition? _warnedNoScreen;
+
+    /// <summary>Selects the scene's global shader (its screen block) for the post-processing, compiling it when it changed.</summary>
+    private void ApplyGlobalShader(GlobalShader? global)
+    {
+        ShaderDefinition? shader = null;
+        if (global?.Shader is { } guid)
+        {
+            shader = _shaderCatalog.Get(guid, out string? error, out bool isNew);
+            if (shader != null && !shader.HasScreen)
+            {
+                if (!ReferenceEquals(_warnedNoScreen, shader))
+                    Log.Warning($"Global Shader: {shader.Name} has no screen block.");
+                _warnedNoScreen = shader;
+                shader = null;
+            }
+            else if (shader == null && isNew)
+                Log.Warning($"Global Shader: {error}");
+        }
+
+        if (!ReferenceEquals(shader, _screenShader))
+        {
+            _screenShader = shader;
+            _screenFailed = false;
+            _screenFragment = shader == null ? null : ShaderCompiler.BundleScreen(shader);
+        }
+
+        if (shader == null || _screenFailed)
+        {
+            _renderer.SetScreenShader(null, null);
+            return;
+        }
+        try
+        {
+            _renderer.SetScreenShader(_screenFragment, shader.ResolveParams(global!.ShaderParams));
+        }
+        catch (InvalidOperationException e)
+        {
+            _screenFailed = true;
+            Log.Warning($"The global shader does not compile: {e.Message}");
+            _renderer.SetScreenShader(null, null);
+        }
     }
 
     /// <summary>Compiles the frame's Menhir shaders into the mesh shader, only when they changed since the last frame.</summary>

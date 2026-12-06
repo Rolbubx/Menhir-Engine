@@ -48,7 +48,7 @@ public static class GameDataExporter
         var shaders = new ShaderTable(loadShader, warnings);
         for (int i = 0; i < scenes.Count; i++)
             file.Add(BinChunk.Scene, (uint)i, SceneChunk(scenes[i], scenes, meshes, textures, file, loadTexture, warnings, pipeline, shaders));
-        if (shaders.Count > 0)
+        if (shaders.Count > 0 || shaders.ScreenCount > 0)
             file.Add(BinChunk.Shaders, 0, shaders.Chunk());
         return file.ToArray();
     }
@@ -119,6 +119,49 @@ public static class GameDataExporter
         private readonly List<ShaderDefinition> _shaders = new();
 
         public int Count => _shaders.Count;
+        public int ScreenCount => _screens.Count;
+
+        private readonly Dictionary<Guid, (uint Id, ShaderDefinition? Shader)> _knownScreens = new();
+        private readonly List<ShaderDefinition> _screens = new();
+
+        /// <summary>The global shader's number (0: none), compiling its screen block on first use.</summary>
+        public uint ScreenId(GlobalShader? global, string where, out ShaderDefinition? shader)
+        {
+            shader = null;
+            if (global?.Shader is not { } guid)
+                return 0;
+            if (_knownScreens.TryGetValue(guid, out var known))
+            {
+                shader = known.Shader;
+                return known.Id;
+            }
+
+            (string FileName, string Source)? file = load?.Invoke(guid);
+            if (file == null)
+            {
+                warnings.Add($"{where}: its global shader asset is missing, none is used.");
+                _knownScreens[guid] = (0, null);
+                return 0;
+            }
+            try
+            {
+                shader = ShaderCompiler.Parse(file.Value.Source, file.Value.FileName);
+            }
+            catch (ShaderCompileException e)
+            {
+                throw new BuildException($"Shader {file.Value.FileName}: {e.Message}");
+            }
+            if (!shader.HasScreen)
+            {
+                warnings.Add($"{where}: {file.Value.FileName} has no screen block, no global shader is used.");
+                _knownScreens[guid] = (0, null);
+                shader = null;
+                return 0;
+            }
+            _screens.Add(shader);
+            _knownScreens[guid] = ((uint)_screens.Count, shader);
+            return (uint)_screens.Count;
+        }
 
         /// <summary>The shader's number (0: the built-in surface, for no shader or one that cannot be read).</summary>
         public uint Id(MeshRenderer renderer, string where, out ShaderDefinition? shader)
@@ -163,6 +206,9 @@ public static class GameDataExporter
                 w.String(shader.Name);
                 w.U32((uint)shader.Mode);
             }
+            w.U32((uint)_screens.Count);
+            foreach (ShaderDefinition screen in _screens)
+                w.String(ShaderCompiler.BundleScreen(screen));
             return w.ToArray();
         }
     }
@@ -431,6 +477,17 @@ public static class GameDataExporter
                         break;
                 }
             }
+        }
+
+        // The global shader: its number in SHDR (0: none) and, if there is one, its param values.
+        uint screenId = shaders.ScreenId(environment.GlobalShader, buildScene.Name, out ShaderDefinition? screen);
+        w.U32(screenId);
+        if (screen != null)
+        {
+            w.U32((uint)screen.Params.Count);
+            Vector4[] screenValues = screen.ResolveParams(environment.GlobalShader!.ShaderParams);
+            for (int k = 0; k < screen.Params.Count; k++)
+                w.Vec4(screenValues[k]);
         }
         return w.ToArray();
     }

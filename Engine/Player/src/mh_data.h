@@ -36,6 +36,9 @@ typedef struct {
     char *shader_fragment;
     int shader_count;
     int *shader_modes;
+    /* Global shaders: the uber pass with each compiled in (index + 1 is the scene's number for it). */
+    int screen_count;
+    char **screen_fragments;
 } mh_data;
 
 typedef struct {
@@ -153,6 +156,11 @@ typedef struct {
 
     int curves_on;
     float curves[MH_CURVE_SAMPLES * 8];
+
+    /* The scene's global shader (Menhir shader with a screen block): 1-based, 0 for none. */
+    int screen;
+    int screen_param_count;
+    vec4 screen_params[MH_MAX_SHADER_PARAMS];
 } mh_post;
 
 typedef struct {

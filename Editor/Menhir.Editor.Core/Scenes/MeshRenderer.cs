@@ -14,7 +14,7 @@ public enum PrimitiveMesh
 /// (<see cref="Model"/>) or else a built-in mesh.
 /// </summary>
 [ComponentCategory("Rendering")]
-public sealed class MeshRenderer : Component
+public sealed class MeshRenderer : Component, IShaderUser
 {
     [Tooltip("Built-in mesh, drawn when no Model is set.")]
     public PrimitiveMesh Mesh { get; set; } = PrimitiveMesh.Cube;
